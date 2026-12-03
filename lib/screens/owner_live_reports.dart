@@ -5,6 +5,7 @@ import '../ui/owner_text.dart';
 
 import '../core/owner_backend.dart';
 import '../core/owner_brand_text.dart';
+import '../ui/owner_pos_item_print_time.dart';
 import '../core/owner_audit_history.dart';
 import '../core/owner_state.dart';
 import '../core/owner_push_service.dart';
@@ -1435,6 +1436,8 @@ class _OwnerLivePosOrderScreenState extends State<OwnerLivePosOrderScreen> {
                   Text(_money(item['amount']),
                     style:const TextStyle(fontWeight:FontWeight.w700)),
                 ]),
+                const SizedBox(height: 3),
+                OwnerPosItemPrintTime(item['printedAt']),
                 if((item['status']??'').toString().isNotEmpty)
                   Text('Статус позиции: ${item['status']}',
                     style:TextStyle(color:OwnerPalette.muted(context),fontSize:11)),
