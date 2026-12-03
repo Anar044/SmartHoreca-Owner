@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/owner_brand_text.dart';
 import '../core/owner_theme.dart';
 
 /// Chat messages have independent visual identities; reports and charts
@@ -86,7 +87,7 @@ class OwnerChatBubble extends StatelessWidget {
                 ]),
                 const SizedBox(height: 9),
                 SelectableText(
-                  text,
+                  ownerBrandText(text),
                   style: TextStyle(
                     fontSize: 14.5,
                     height: 1.43,

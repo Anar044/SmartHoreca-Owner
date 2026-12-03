@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'owner_brand_text.dart';
 
 /// Export only the answer the user is currently authorized to see.
 /// No additional server request or cross-restaurant data lookup is performed.
@@ -9,7 +10,7 @@ class OwnerAiExport {
   const OwnerAiExport._();
 
   static Future<void> copyAnswer(String answer) =>
-      Clipboard.setData(ClipboardData(text: answer));
+      Clipboard.setData(ClipboardData(text: ownerBrandText(answer)));
 
   /// Copy both the answer and the numeric data represented by its graph(s).
   /// A platform clipboard image cannot be set by Flutter's text Clipboard API;
@@ -20,50 +21,47 @@ class OwnerAiExport {
     List<Map<String, dynamic>> charts = const [],
     Map<String, dynamic>? chart,
   }) {
-    final lines = <String>[answer.trim()];
+    final lines = <String>[ownerBrandText(answer.trim())];
     final graphList = charts.isNotEmpty
         ? charts.take(3).toList()
         : chart == null ? <Map<String, dynamic>>[] : [chart];
     if (report != null) {
-      final title = _safe((report['title'] ?? '').toString());
+      final title = ownerBrandText((report['title'] ?? '').toString());
       if (title.isNotEmpty) lines.add(title);
       for (final key in ['subtitle', 'periodLabel']) {
-        final detail = _safe((report[key] ?? '').toString()).trim();
+        final detail = ownerBrandText((report[key] ?? '').toString()).trim();
         if (detail.isNotEmpty) lines.add(detail);
       }
       final columns = report['columns'];
       final rows = report['rows'];
       if (columns is List && rows is List) {
         lines.add(columns.map((c) =>
-            _safe((c is Map ? c['label'] : c).toString())).join(' | '));
+            ownerBrandText((c is Map ? c['label'] : c).toString())).join(' | '));
         for (final row in rows.take(75)) {
           if (row is List) {
-            lines.add(row.map((v) => _safe(v.toString())).join(' | '));
+            lines.add(row.map((v) => ownerBrandText(v.toString())).join(' | '));
           }
         }
       }
     }
     for (final graph in graphList) {
-      lines.add(_safe((graph['title'] ?? 'Chart').toString()));
-      final subtitle = _safe((graph['subtitle'] ?? '').toString()).trim();
+      lines.add(ownerBrandText((graph['title'] ?? 'Chart').toString()));
+      final subtitle = ownerBrandText((graph['subtitle'] ?? '').toString()).trim();
       if (subtitle.isNotEmpty) lines.add(subtitle);
       final series = graph['series'];
       if (series is! List) continue;
       for (final item in series.take(4)) {
         if (item is! Map || item['data'] is! List) continue;
-        final name = _safe((item['name'] ?? '').toString()).trim();
+        final name = ownerBrandText((item['name'] ?? '').toString()).trim();
         if (name.isNotEmpty && series.length > 1) lines.add(name);
         for (final point in (item['data'] as List).take(32)) {
           if (point is! Map || point['value'] is! num) continue;
-          lines.add("${_safe((point['label'] ?? '').toString())}: ${point['value']}");
+          lines.add("${ownerBrandText((point['label'] ?? '').toString())}: ${point['value']}");
         }
       }
     }
     return lines.where((line) => line.isNotEmpty).join('\n\n');
   }
-
-  static String _safe(String value) => value.replaceAll(
-    RegExp(r'iiko(?:Chain|Front)?', caseSensitive: false), 'Smart Horeca');
 
   static Future<void> copyAnswerWithVisuals({
     required String answer,
@@ -86,10 +84,10 @@ class OwnerAiExport {
     final heading = pw.TextStyle(
       font: bold, fontSize: 12, color: PdfColor.fromHex('#164775'));
     for (final chart in charts.take(3)) {
-      final title = _safe((chart['title'] ?? 'Chart').toString());
+      final title = ownerBrandText((chart['title'] ?? 'Chart').toString());
       result.add(pw.SizedBox(height: 14));
       result.add(pw.Text(title, style: heading));
-      final subtitle = _safe((chart['subtitle'] ?? '').toString());
+      final subtitle = ownerBrandText((chart['subtitle'] ?? '').toString());
       if (subtitle.isNotEmpty) {
         result.add(pw.Text(subtitle, style: regular));
       }
@@ -99,13 +97,13 @@ class OwnerAiExport {
       for (final row in series.take(4)) {
         if (row is! Map || row['data'] is! List) continue;
         final prefix = series.length > 1
-            ? '${_safe((row['name'] ?? '').toString())} · ' : '';
+            ? '${ownerBrandText((row['name'] ?? '').toString())} · ' : '';
         for (final item in (row['data'] as List).take(24)) {
           if (item is! Map || item['value'] is! num) continue;
           final number = item['value'] as num;
           if (!number.isFinite) continue;
           points.add((
-            prefix + _safe((item['label'] ?? '—').toString()),
+            prefix + ownerBrandText((item['label'] ?? '—').toString()),
             number.toDouble(),
           ));
         }
@@ -149,7 +147,7 @@ class OwnerAiExport {
         for (final note in notes.take(2)) {
           result.add(pw.Padding(
             padding: const pw.EdgeInsets.only(top: 5),
-            child: pw.Text(_safe(note.toString()),
+            child: pw.Text(ownerBrandText(note.toString()),
               style: pw.TextStyle(font: font, fontSize: 8)),
           ));
         }
@@ -180,16 +178,16 @@ class OwnerAiExport {
       pw.SizedBox(height: 8),
       pw.Divider(color: PdfColor.fromHex('#B6D8E7')),
       pw.SizedBox(height: 12),
-      pw.Text(_safe(answer.trim().isEmpty ? '—' : answer.trim()),
+      pw.Text(ownerBrandText(answer.trim().isEmpty ? '—' : answer.trim()),
           style: style),
     ];
 
     if (report != null) {
       widgets.add(pw.SizedBox(height: 18));
-      widgets.add(pw.Text(_safe((report['title'] ?? 'AI Report').toString()),
+      widgets.add(pw.Text(ownerBrandText((report['title'] ?? 'AI Report').toString()),
           style: subheading));
       for (final key in ['subtitle', 'periodLabel']) {
-        final value = _safe((report[key] ?? '').toString()).trim();
+        final value = ownerBrandText((report[key] ?? '').toString()).trim();
         if (value.isNotEmpty) widgets.add(pw.Text(value, style: style));
       }
       final kpis = report['kpis'];
@@ -199,7 +197,7 @@ class OwnerAiExport {
             widgets.add(pw.Padding(
               padding: const pw.EdgeInsets.only(top: 5),
               child: pw.Text(
-                "${_safe((item['label'] ?? '').toString())}: ${_safe((item['value'] ?? '').toString())}",
+                "${ownerBrandText((item['label'] ?? '').toString())}: ${ownerBrandText((item['value'] ?? '').toString())}",
                 style: style),
             ));
           }
@@ -208,7 +206,7 @@ class OwnerAiExport {
       final columns = report['columns'];
       final rows = report['rows'];
       if (columns is List && columns.isNotEmpty && rows is List) {
-        final header = columns.take(10).map((item) => _safe(
+        final header = columns.take(10).map((item) => ownerBrandText(
             item is Map ? (item['label'] ?? '').toString()
                 : item.toString())).toList();
         final tableRows = <List<String>>[header];
@@ -216,7 +214,7 @@ class OwnerAiExport {
           if (row is List) {
             tableRows.add(List.generate(header.length,
               (index) => index < row.length
-                ? _safe(row[index].toString()) : ''));
+                ? ownerBrandText(row[index].toString()) : ''));
           }
         }
         if (tableRows.length > 1) {
@@ -236,7 +234,7 @@ class OwnerAiExport {
         for (final note in notes.take(6)) {
           widgets.add(pw.Padding(
               padding: const pw.EdgeInsets.only(top: 5),
-              child: pw.Text(_safe(note.toString()), style: style)));
+              child: pw.Text(ownerBrandText(note.toString()), style: style)));
         }
       }
     }

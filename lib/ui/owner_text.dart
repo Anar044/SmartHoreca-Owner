@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/owner_brand_text.dart';
 import '../core/owner_l10n.dart';
 import '../core/owner_state.dart';
 
@@ -25,7 +26,7 @@ class OwnerText extends StatelessWidget {
   Widget build(BuildContext context) {
     final language = OwnerScope.of(context).language;
     return Text(
-      OwnerL10n.tr(language, label),
+      ownerBrandText(OwnerL10n.tr(language, label)),
       style: style,
       textAlign: textAlign,
       maxLines: maxLines,

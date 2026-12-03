@@ -110,8 +110,7 @@ class _OwnerLiveCashShiftsState extends State<OwnerLiveCashShifts> {
     } catch (e) {
       if (!mounted || current != generation) return;
       setState(() {
-        error = e is OwnerApiException ? e.message
-            : 'Не удалось получить кассовые смены.';
+        error = ownerErrorMessage(e, 'Не удалось получить кассовые смены.');
         loading = false;
       });
     }
@@ -352,8 +351,7 @@ class _OwnerLiveShiftDetailState extends State<OwnerLiveShiftDetail> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        error = e is OwnerApiException ? e.message
-            : 'Не удалось получить сведения о смене.';
+        error = ownerErrorMessage(e, 'Не удалось получить сведения о смене.');
         loading = false;
       });
     }

@@ -8,7 +8,7 @@ import '../ui/owner_data_freshness.dart';
 import 'owner_live_reports.dart';
 
 /// POS operational cash status: uses /api/mobile/v1/cash, the same source as
-/// the website's /cash, not iiko cash-shift history.
+/// the website's /cash endpoint.
 class OwnerLiveCashScreen extends StatefulWidget {
   const OwnerLiveCashScreen({super.key});
   @override
@@ -83,9 +83,7 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
       }
       setState(() { loading = false;
         lastLoadSeconds = watch.elapsedMilliseconds / 1000;
-        error = e is OwnerApiException
-          ? '${e.message} (${e.code})'
-          : 'Не удалось загрузить кассы.';
+        error = ownerErrorMessage(e, 'Не удалось загрузить кассы.');
       });
     }
   }

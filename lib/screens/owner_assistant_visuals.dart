@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/owner_brand_text.dart';
 import '../core/owner_theme.dart';
 import '../ui/owner_components.dart';
 
@@ -120,7 +121,7 @@ class _OwnerChart extends StatelessWidget {
         if(item is! Map)continue;
         final value=item['value'];
         if(value is! num || !value.isFinite)continue;
-        result.add(_PlotPoint('$prefix${item['label'] ?? '—'}',
+        result.add(_PlotPoint(ownerBrandText('$prefix${item['label'] ?? '—'}'),
           value.toDouble()));
       }
     }
@@ -132,11 +133,11 @@ class _OwnerChart extends StatelessWidget {
     final pointsList=points();
     final muted=TextStyle(fontSize:11,color:OwnerPalette.muted(context));
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Text((data['title']??'Диаграмма').toString(),
+      Text(ownerBrandText((data['title']??'Диаграмма').toString()),
         style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16)),
       if((data['subtitle']??'').toString().trim().isNotEmpty) ...[
         const SizedBox(height:4),
-        Text(data['subtitle'].toString(),style:muted),
+        Text(ownerBrandText(data['subtitle'].toString()),style:muted),
       ],
       const SizedBox(height:12),
       if(pointsList.isEmpty)
@@ -151,9 +152,7 @@ class _OwnerChart extends StatelessWidget {
       for(final note in (showNotes && data['notes'] is List
         ?(data['notes'] as List).take(2):<dynamic>[])) ...[
         const SizedBox(height:4),
-        Text(note.toString().replaceAll(
-          RegExp(r'iiko(?:Chain|Front)?', caseSensitive: false), 'Smart Horeca'),
-          style:muted),
+        Text(ownerBrandText(note.toString()), style:muted),
       ],
     ]);
   }
@@ -196,11 +195,11 @@ class _OwnerReportState extends State<_OwnerReport> {
         ? (data['kpis'] as List).take(8).toList()
         : <dynamic>[];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text((data['title'] ?? 'AI Report').toString(),
+      Text(ownerBrandText((data['title'] ?? 'AI Report').toString()),
         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
       if ((data['subtitle'] ?? '').toString().trim().isNotEmpty) ...[
         const SizedBox(height: 5),
-        Text(data['subtitle'].toString(),
+        Text(ownerBrandText(data['subtitle'].toString()),
           style: TextStyle(color: OwnerPalette.muted(context))),
       ],
       const SizedBox(height: 10),
@@ -208,8 +207,8 @@ class _OwnerReportState extends State<_OwnerReport> {
         if (kpi is Map)
           Padding(padding: const EdgeInsets.only(bottom: 7),
             child: Row(children: [
-              Expanded(child: Text((kpi['label'] ?? '').toString())),
-              Text((kpi['value'] ?? '').toString(),
+              Expanded(child: Text(ownerBrandText((kpi['label'] ?? '').toString()))),
+              Text(ownerBrandText((kpi['value'] ?? '').toString()),
                 style: const TextStyle(fontWeight: FontWeight.w600)),
             ])),
       if (cols.isNotEmpty) ...[
@@ -247,15 +246,15 @@ class _OwnerReportState extends State<_OwnerReport> {
             columns: [
               for (final col in cols)
                 DataColumn(numeric: col is Map && col['align'] == 'right', label: Text(
-                  col is Map ? (col['label'] ?? '').toString() :
-                      col.toString(),
+                  ownerBrandText(col is Map ? (col['label'] ?? '').toString() :
+                      col.toString()),
                   style: const TextStyle(fontWeight: FontWeight.bold))),
             ],
             rows: [
               for (final row in page)
                 DataRow(cells: [
                   for (var i = 0; i < cols.length; i++)
-                    DataCell(Text(i < row.length ? row[i].toString() : '')),
+                    DataCell(Text(i < row.length ? ownerBrandText(row[i].toString()) : '')),
                 ]),
             ],
           ),
@@ -266,9 +265,7 @@ class _OwnerReportState extends State<_OwnerReport> {
         Divider(color: Theme.of(context).dividerColor),
         for (final note in notes.toSet().take(3))
           Padding(padding: const EdgeInsets.only(top: 5),
-            child: Text(note.toString().replaceAll(
-              RegExp(r'iiko(?:Chain|Front)?', caseSensitive: false),
-              'Smart Horeca'),
+            child: Text(ownerBrandText(note.toString()),
               style: TextStyle(fontSize: 12, height: 1.35,
                 color: OwnerPalette.muted(context)))),
       ],

@@ -138,9 +138,7 @@ class _OwnerLflScreenState extends State<OwnerLflScreen> {
     } catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
-        _error = error is OwnerApiException
-            ? error.message
-            : 'Не удалось загрузить данные Smart Horeca.';
+        _error = ownerErrorMessage(error, 'Не удалось загрузить данные Smart Horeca.');
         _loading = false;
       });
     }

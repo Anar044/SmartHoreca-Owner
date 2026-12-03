@@ -9,26 +9,28 @@ void main() {
       home: Scaffold(
         body: SingleChildScrollView(
           child: OwnerAssistantVisuals(chart: {
-            'title': 'Продажи ресторанов',
+            'title': 'Продажи ресторанов · iikoOffice',
             'type': 'horizontal_bar',
             'series': [
               {
                 'name': 'Продажи',
                 'data': [
                   {'label': 'RMS 1', 'value': 31},
-                  {'label': 'RMS 2', 'value': 0}
+                  {'label': 'iikoFront', 'value': 0}
                 ]
               }
             ],
-            'notes': ['Источник: SH OLAP'],
+            'notes': ['Источник: iikoChain'],
           }),
         ),
       ),
     ));
-    expect(find.text('Продажи ресторанов'), findsOneWidget);
+    expect(find.text('Продажи ресторанов · Smart Horeca'), findsOneWidget);
     expect(find.text('RMS 1'), findsOneWidget);
     expect(find.text('31.00'), findsOneWidget);
-    expect(find.text('Источник: SH OLAP'), findsOneWidget);
+    expect(find.text('Smart Horeca'), findsOneWidget);
+    expect(find.text('Источник: Smart Horeca'), findsOneWidget);
+    expect(find.textContaining(RegExp('iiko', caseSensitive: false)), findsNothing);
   });
 
   testWidgets('renders every returned chart in charts rather than losing them',

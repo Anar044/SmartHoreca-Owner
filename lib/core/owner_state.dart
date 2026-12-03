@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'owner_backend.dart';
+import 'owner_brand_text.dart';
 import 'owner_push_service.dart';
 import 'owner_department_evidence.dart';
 import 'owner_summary_period.dart';
@@ -249,17 +250,11 @@ class OwnerState extends ChangeNotifier {
     return 'summary:$workspace:${ordered.join(',')}:$from:$to:$mode';
   }
 
-  /// Display only safe diagnostics, not raw server responses or tokens.
-  static String summaryErrorText(Object error) {
-    if (error is! OwnerApiException) return 'Ошибка получения данных SH.';
-    final cleaned = error.code.toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z0-9_]'), '');
-    final code = cleaned.isNotEmpty && cleaned.length <= 60
-        ? cleaned : 'API_ERROR';
-    final status = error.status >= 400 && error.status <= 599
-        ? 'HTTP ${error.status}' : 'HTTP ERROR';
-    return '${error.message} ($code · $status)';
-  }
+  static String _summaryErrorText(Object error) => switch (error) {
+    OwnerApiException(status: 401) => 'Войдите в аккаунт повторно.',
+    OwnerApiException(status: 403) => 'Нет доступа к отчётам по продажам.',
+    _ => 'Не удалось загрузить сводку.',
+  };
   void setPeriod(String value) {
     if (value == 'Период') return;
     period = value;
@@ -308,8 +303,8 @@ class OwnerState extends ChangeNotifier {
       await OwnerBackend.signIn(email, password);
       await _loadWorkspacesAfterSignIn();
     } catch (e) {
-      error = e is OwnerApiException ? e.message :
-        'Не удалось войти. Проверьте подключение и повторите попытку.';
+      error = ownerErrorMessage(e,
+        'Не удалось войти. Проверьте подключение и повторите попытку.');
     } finally {
       busy = false;
       notifyListeners();
@@ -323,7 +318,7 @@ class OwnerState extends ChangeNotifier {
     try {
       await _loadWorkspacesAfterSignIn();
     } catch (e) {
-      error = e is OwnerApiException ? e.message : 'Ошибка загрузки доступа.';
+      error = ownerErrorMessage(e, 'Ошибка загрузки доступа.');
       // Keep the selected workspace and saved selection on a temporary
       // refresh/network failure. Only a revoked/missing token needs login.
       if (e is OwnerApiException &&
@@ -378,7 +373,7 @@ class OwnerState extends ChangeNotifier {
     try {
       await _chooseWorkspace(id);
     } catch (e) {
-      error = e is OwnerApiException ? e.message : 'Не удалось выбрать организацию.';
+      error = ownerErrorMessage(e, 'Не удалось выбрать организацию.');
     } finally {
       busy = false;
       notifyListeners();
@@ -431,7 +426,7 @@ class OwnerState extends ChangeNotifier {
         OwnerBackend.apiBase, userId, id, allowedIds, data['stateUpdatedAt'],
       ]));
       for (final entry in restored.entries) {
-        _responseCache[entry.key] = entry.value.data;
+        _responseCache[entry.key] = ownerBrandPayload(entry.value.data);
         _responseCachedAt[entry.key] = entry.value.savedAt;
       }
     }
@@ -716,10 +711,10 @@ class OwnerState extends ChangeNotifier {
       if (!current()) return;
       if (unauthorized(error)) {
         discardUnauthorizedSnapshots();
-        dashboardError = summaryErrorText(error);
+        dashboardError = _summaryErrorText(error);
       } else {
         dashboardComparisonFailed = true;
-        dashboardComparisonError = summaryErrorText(error);
+        dashboardComparisonError = 'Не удалось загрузить предыдущий период.';
       }
     }
 
@@ -741,7 +736,7 @@ class OwnerState extends ChangeNotifier {
         } catch (error) {
           if (!current()) return;
           if (unauthorized(error)) discardUnauthorizedSnapshots();
-          dashboardError = summaryErrorText(error);
+          dashboardError = _summaryErrorText(error);
           return;
         } finally {
           if (generation == _summaryGeneration) {
@@ -782,10 +777,10 @@ class OwnerState extends ChangeNotifier {
             if (!current()) return;
             if (unauthorized(error)) {
               discardUnauthorizedSnapshots();
-              dashboardError = summaryErrorText(error);
+              dashboardError = _summaryErrorText(error);
               return;
             }
-            dashboardAdjustmentsError = summaryErrorText(error);
+            dashboardAdjustmentsError = 'Не удалось загрузить скидки и надбавки.';
           }
         }
         if (comparisonCore != null && compareDates != null && compareKey != null) {

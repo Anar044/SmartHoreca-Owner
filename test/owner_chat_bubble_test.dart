@@ -6,15 +6,17 @@ void main() {
   testWidgets('user and assistant are visibly identified, with optional speech',
       (tester) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: Column(children: [
-      const OwnerChatBubble(role: 'user', text: 'Покажи продажи блюд'),
+      const OwnerChatBubble(role: 'user', text: 'Покажи продажи iiko'),
       OwnerChatBubble(
         role: 'assistant',
-        text: 'Проверяю продажи за октябрь.',
+        text: 'Проверяю отчёт iikoOffice за октябрь.',
         onSpeak: () {},
       ),
     ]))));
     expect(find.text('Вы'), findsOneWidget);
     expect(find.text('AI Smart Horeca'), findsOneWidget);
+    expect(find.text('Покажи продажи Smart Horeca'), findsOneWidget);
+    expect(find.text('Проверяю отчёт Smart Horeca за октябрь.'), findsOneWidget);
     expect(find.byType(SelectableText), findsNWidgets(2));
     expect(find.byIcon(Icons.volume_up_outlined), findsOneWidget);
     expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);

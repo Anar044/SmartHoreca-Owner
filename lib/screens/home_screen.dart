@@ -100,7 +100,9 @@ class OwnerHomeScreen extends StatelessWidget {
           OwnerCard(child: Column(children: [
             const Icon(Icons.cloud_off_rounded, color: OwnerPalette.error, size: 34),
             const SizedBox(height: 9),
-            Text(state.dashboardError!, textAlign: TextAlign.center),
+            Semantics(liveRegion: true, child: OwnerText(
+              state.dashboardError!, textAlign: TextAlign.center,
+            )),
             if (loadedDays > 0 && periodProgress != null) ...[
               const SizedBox(height: 6),
               Text(periodProgress),
@@ -139,9 +141,6 @@ class OwnerHomeScreen extends StatelessWidget {
                   '${lastVerified.minute.toString().padLeft(2, '0')}',
                   style: TextStyle(fontSize: 12,
                     color: OwnerPalette.muted(context))),
-                const SizedBox(height: 6),
-                Text(state.dashboardError!, style: TextStyle(
-                  fontSize: 12, color: OwnerPalette.muted(context))),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(onPressed: state.loadSummary,
                   icon: const Icon(Icons.refresh),

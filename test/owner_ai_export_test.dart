@@ -29,7 +29,7 @@ void main() {
 
   test('copy includes table and white-labels the backend presentation', () {
     final copied = OwnerAiExport.answerWithVisualsText(
-      answer: 'Hesabat hazırdır.',
+      answer: 'iikoOffice hesabatı hazırdır.',
       report: {
         'title': 'Satış hesabatı',
         'columns': [
@@ -53,6 +53,7 @@ void main() {
     expect(copied, contains('TEST | 2 304'));
     expect(copied, contains('RMS 1 KASSA | 114'));
     expect(copied, isNot(contains('iiko')));
+    expect(copied, contains('Smart Horeca hesabatı hazırdır.'));
     expect(copied, contains('Smart Horeca satış diaqramı'));
   });
 }

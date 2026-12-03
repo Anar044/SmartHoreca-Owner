@@ -10,6 +10,7 @@ import '../core/owner_assistant_language.dart';
 import '../core/owner_assistant_client.dart';
 import '../core/owner_assistant_charts.dart';
 import '../core/owner_ai_export.dart';
+import '../core/owner_brand_text.dart';
 import 'owner_assistant_visuals.dart';
 import '../ui/owner_text.dart';
 import '../core/owner_backend.dart';
@@ -220,10 +221,8 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
     } catch (e) {
       if (mounted && generation == _generation) {
         final language = OwnerScope.of(context).language;
-        setState(() => error = e is OwnerApiException
-          ? OwnerL10n.tr(language, e.message)
-          : OwnerL10n.tr(language,
-              'Не удалось распознать голосовой вопрос.'));
+        setState(() => error = OwnerL10n.tr(language,
+          ownerErrorMessage(e, 'Не удалось распознать голосовой вопрос.')));
       }
     } finally {
       if (path != null) {
@@ -386,7 +385,7 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
                 for (final chat in chats)
                   ListTile(
                     leading: const Icon(Icons.chat_outlined),
-                    title: Text((chat['title'] ?? 'Новый чат').toString()),
+                    title: Text(ownerBrandText((chat['title'] ?? 'Новый чат').toString())),
                     subtitle: Text((chat['updated_at'] ?? '').toString()),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () {
@@ -401,8 +400,7 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
       );
     } catch (e) {
       if (mounted && generation == _generation) {
-        setState(() => error = e is OwnerApiException
-            ? e.message : 'Не удалось получить историю разговоров.');
+        setState(() => error = ownerErrorMessage(e, 'Не удалось получить историю разговоров.'));
       }
     }
   }
@@ -432,7 +430,7 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
               m['role'] == 'user'
                 ? OwnerAssistantLanguage.originalQuestion(
                     (m['content'] ?? '').toString())
-                : (m['content'] ?? '').toString(),
+                : ownerBrandText((m['content'] ?? '').toString()),
               chart: OwnerAssistantVisuals.structured(meta?['chart']),
               charts: OwnerAssistantCharts.fromApi(
                 meta?['charts'], meta?['chart']),
@@ -450,8 +448,7 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
       });
     } catch (e) {
       if (mounted && generation == _generation) {
-        setState(() => error = e is OwnerApiException
-            ? e.message : 'Не удалось открыть разговор.');
+        setState(() => error = ownerErrorMessage(e, 'Не удалось открыть разговор.'));
       }
     }
   }
@@ -546,7 +543,7 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
         conversationId = result['conversationId']?.toString();
         conversation.add(_OwnerAssistantMessage(
           'assistant',
-          (result['answer'] ?? 'AI не вернул текст ответа.').toString(),
+          ownerBrandText((result['answer'] ?? 'AI не вернул текст ответа.').toString()),
           chart: OwnerAssistantVisuals.structured(result['chart']),
           charts: OwnerAssistantCharts.fromApi(
             result['charts'], result['chart']),
@@ -563,9 +560,8 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
       });
     } catch (e) {
       if (!mounted || current != _generation) return;
-      setState(() => error = e is OwnerApiException
-          ? '${e.message} (${e.code})'
-          : 'Не удалось получить ответ AI Smart Horeca Assistant.');
+      setState(() => error = ownerErrorMessage(e,
+        'Не удалось получить ответ AI Smart Horeca Assistant.'));
     } finally {
       if (mounted && current == _generation) {
         setState(() => sending = false);

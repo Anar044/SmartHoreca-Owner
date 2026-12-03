@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'owner_brand_text.dart';
 
 /// Presentation only. Event identity, time, employee, amounts and ordering
 /// always come from the verified POS audit API; never derive an operation by
@@ -166,7 +167,7 @@ class OwnerAuditEventStyle {
         amber, _caution, 'Объединение заказов');
     }
 
-    final label = (event['label'] ?? '').toString().trim();
+    final label = ownerBrandText((event['label'] ?? '').toString()).trim();
     return OwnerAuditEventStyle(Icons.history_outlined,
       blue, _ordinary, label.isEmpty ? 'Событие заказа' : label);
   }

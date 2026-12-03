@@ -2,11 +2,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smart_horeca_owner/core/owner_state.dart';
 import 'package:smart_horeca_owner/core/owner_backend.dart';
+import 'package:smart_horeca_owner/core/owner_theme.dart';
 import 'package:smart_horeca_owner/screens/home_screen.dart';
+
+const _targetDenied = OwnerApiException(
+  'IIKO_BROKER_TARGET_DENIED',
+  'Сохранённый адрес сервера учёта не разрешён в общем подключении.',
+  502,
+);
 
 class _HomeReader extends OwnerState {
   final calls = <String>[];
   bool interruptComparison = true;
+  OwnerApiException? primaryError;
+
+  @override
+  void setLanguage(String value) {
+    language = value;
+    notifyListeners();
+  }
 
   @override
   Future<Map<String, dynamic>> readDashboardPart(
@@ -16,6 +30,8 @@ class _HomeReader extends OwnerState {
     final from = query['from']!;
     final current = from.startsWith('2026');
     calls.add('$section/${current ? 'current' : 'previous'}');
+    final error = primaryError;
+    if (current && error != null) throw error;
     if (!current && interruptComparison) {
       throw const OwnerApiException('NETWORK_UNAVAILABLE', 'Связь прервана.', 503);
     }
@@ -52,7 +68,7 @@ void main() {
     expect(owner.summary?['metrics']['revenue'], 200);
     expect(owner.summary?['metrics']['discounts'], 6);
     expect(owner.dashboardComparisonFailed, isTrue);
-    expect(owner.dashboardComparisonError, contains('NETWORK_UNAVAILABLE'));
+    expect(owner.dashboardComparisonError, 'Не удалось загрузить предыдущий период.');
     expect(owner.dashboardComparison, isNull);
 
     owner.interruptComparison = false;
@@ -79,6 +95,17 @@ void main() {
 
   test('Home uses the web accounting-day mode for Today and every period', () {
     expect(OwnerState.dashboardDateMode, 'calendar');
+  });
+
+  test('other screens use their own fallback for branded backend errors', () {
+    const fallback = 'Не удалось загрузить кассы.';
+    expect(ownerErrorMessage(_targetDenied, fallback), fallback);
+    expect(ownerErrorMessage(const OwnerApiException(
+        'UPSTREAM_ERROR', 'Ошибка соединения с iikoOffice.', 502), fallback),
+      fallback);
+    expect(ownerErrorMessage(const OwnerApiException(
+        'NETWORK_UNAVAILABLE', 'Связь прервана.', 503), fallback),
+      'Связь прервана.');
   });
 
   test('Home compares with the immediately preceding equal-length period', () {
@@ -122,15 +149,55 @@ void main() {
     expect(state.cachedResponse(exact),isNull);
   });
 
-  test('Dashboard error shows safe source code and HTTP status', () {
-    const err = OwnerApiException('HTTP_503',
-      'Сервис Smart Horeca временно недоступен.',503);
-    final label = OwnerState.summaryErrorText(err);
-    expect(label,contains('HTTP_503'));
-    expect(label,contains('HTTP 503'));
-    expect(OwnerState.summaryErrorText(const OwnerApiException(
-        'SECRET:opaque-url/path','Ошибка',502)),
-      isNot(contains('opaque-url')));
+  testWidgets('Home localizes a rejected connection and can retry it', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(375, 812));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final owner = _HomeReader()
+      ..live = true
+      ..stage = OwnerStage.shell
+      ..workspaceId = 'chain'
+      ..availableRestaurants = ['Центр']
+      ..restaurantIdsByName = {'Центр': 'one'}
+      ..selectedRestaurants = {'Центр'}
+      ..period = 'Период'
+      ..customFrom = DateTime(2026, 12, 3)
+      ..customTo = DateTime(2026, 12, 3)
+      ..primaryError = _targetDenied;
+    addTearDown(owner.dispose);
+    await owner.loadSummary();
+    await tester.pumpWidget(OwnerScope(state: owner,
+      child: MaterialApp(theme: OwnerPalette.light, darkTheme: OwnerPalette.dark,
+        home: const Scaffold(body: OwnerHomeScreen()))));
+    expect(find.text('Не удалось загрузить сводку.'), findsOneWidget);
+    expect(find.textContaining(_targetDenied.code), findsNothing);
+    expect(find.textContaining(_targetDenied.message), findsNothing);
+    expect(find.textContaining('HTTP 502'), findsNothing);
+
+    owner.setLanguage('English');
+    await tester.pump();
+    expect(find.text('Could not load the summary.'), findsOneWidget);
+    owner.setLanguage('Azərbaycan');
+    await tester.pump();
+    expect(find.text('Xülasəni yükləmək mümkün olmadı.'), findsOneWidget);
+    owner.setLanguage('Русский');
+
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    addTearDown(dispatcher.clearTextScaleFactorTestValue);
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    dispatcher.textScaleFactorTestValue = 2;
+    await tester.binding.setSurfaceSize(const Size(812, 375));
+    await tester.pumpAndSettle();
+    expect(find.text('Не удалось загрузить сводку.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    owner.primaryError = null;
+    await tester.ensureVisible(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Не удалось загрузить сводку.'), findsNothing);
+    expect(owner.summary, isNotNull);
   });
 
   testWidgets('Home retains verified figures and warns on failed refresh',
@@ -140,7 +207,7 @@ void main() {
       ..availableRestaurants = ['RMS 1']
       ..selectedRestaurants = {'RMS 1'}
       ..restaurantIdsByName = {'RMS 1': 'rms1'}
-      ..dashboardError = 'Сбой отчёта (HTTP_502 · HTTP 502)'
+      ..dashboardError = '${_targetDenied.message} (${_targetDenied.code} · HTTP 502)'
       ..summary = {
         'success': true,
         'updatedAt': '2026-11-04T08:32:00Z',
@@ -157,7 +224,8 @@ void main() {
     await tester.pump();
     expect(find.text('Выручка'),findsWidgets);
     expect(find.textContaining('120.00 AZN'),findsWidgets);
-    expect(find.textContaining('HTTP_502'),findsOneWidget);
+    expect(find.textContaining(_targetDenied.code), findsNothing);
+    expect(find.textContaining('Не удалось обновить сводку.'), findsOneWidget);
     expect(find.textContaining('Последняя успешная загрузка'),findsOneWidget);
   });
   testWidgets('Home has no outdated open-shift operational-day card',

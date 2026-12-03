@@ -4,6 +4,7 @@ import '../core/owner_theme.dart';
 import '../core/owner_l10n.dart';
 import '../ui/owner_components.dart';
 import '../core/owner_backend.dart';
+import '../core/owner_brand_text.dart';
 import '../core/owner_push_service.dart';
 
 class OwnerProfileScreen extends StatefulWidget {
@@ -212,12 +213,11 @@ class _OwnerNotificationsScreenState extends State<OwnerNotificationsScreen> {
       final message = await OwnerPushService.checkConnection(
         workspace, state.pushRestaurantIds,
       );
-      if (mounted) setState(() => pushStatus = message);
+      if (mounted) setState(() => pushStatus = ownerBrandText(message));
     } catch (e) {
       if (mounted) {
-        setState(() => pushStatus = e is OwnerApiException
-          ? e.message
-          : 'Проверка push не удалась. Проверьте соединение с сервером.');
+        setState(() => pushStatus = ownerErrorMessage(e,
+          'Проверка push не удалась. Проверьте соединение с сервером.'));
       }
     } finally {
       if (mounted) setState(() => pushBusy = false);

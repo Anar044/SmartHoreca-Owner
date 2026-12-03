@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../ui/owner_text.dart';
 
 import '../core/owner_backend.dart';
+import '../core/owner_brand_text.dart';
 import '../core/owner_audit_history.dart';
 import '../core/owner_state.dart';
 import '../core/owner_push_service.dart';
@@ -146,8 +147,7 @@ class _OwnerLiveReportScreenState extends State<OwnerLiveReportScreen> {
       setState(() {
         loading = false;
         lastLoadSeconds=watch.elapsedMilliseconds / 1000;
-        error = e is OwnerApiException ? e.message
-            : 'Не удалось загрузить данные Smart Horeca.';
+        error = ownerErrorMessage(e, 'Не удалось загрузить данные Smart Horeca.');
       });
     }
   }
@@ -182,8 +182,7 @@ class _OwnerLiveReportScreenState extends State<OwnerLiveReportScreen> {
       });
     } catch (e) {
       if (mounted && _generation == current) {
-        setState(() => error = e is OwnerApiException
-            ? e.message : 'Не удалось загрузить следующие товары.');
+        setState(() => error = ownerErrorMessage(e, 'Не удалось загрузить следующие товары.'));
       }
     } finally {
       if (mounted && _generation == current) {
@@ -1174,7 +1173,7 @@ class _OwnerLivePosOrderScreenState extends State<OwnerLivePosOrderScreen> {
         historyNote=incoming.isEmpty && merged.isNotEmpty
           ?'Сервер временно вернул пустую историю. Показаны ранее '
             'подтверждённые события этой кассы.'
-          :(result['message']??'').toString();
+          :ownerBrandText((result['message']??'').toString());
         historyLoading=false;
       });
     }catch(e){

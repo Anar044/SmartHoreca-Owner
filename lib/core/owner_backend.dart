@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'owner_voice_recording.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'owner_brand_text.dart';
 import 'owner_session_policy.dart';
 import 'owner_read_transport.dart';
 
@@ -15,6 +16,15 @@ class OwnerApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+String ownerErrorMessage(Object error, String fallback) {
+  if (error is OwnerApiException &&
+      ownerBrandText(error.code) == error.code &&
+      ownerBrandText(error.message) == error.message) {
+    return error.message;
+  }
+  return fallback;
 }
 
 class OwnerBackend {
@@ -186,15 +196,16 @@ class OwnerBackend {
               ? 'Нет доступа к выбранной организации или операции.'
               : 'Не удалось выполнить запрос. Попробуйте позже.';
       throw OwnerApiException(
-        (data['code'] ?? 'HTTP_$status').toString(),
+        ownerBrandErrorCode((data['code'] ?? 'HTTP_$status').toString()),
         serverMessage.isNotEmpty &&
+        ownerBrandText(serverMessage) == serverMessage &&
         !RegExp(r'HTTP|REST_API|Supabase|Cloudflare|D1|Exception|traceback|stacktrace|sql|endpoint', caseSensitive: false)
           .hasMatch(serverMessage)
             ? serverMessage : fallback,
         status,
       );
     }
-    return data;
+    return ownerBrandPayload(data);
   }
 
   static Future<Map<String, dynamic>> postJson(

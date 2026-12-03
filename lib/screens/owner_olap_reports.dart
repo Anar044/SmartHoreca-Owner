@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../core/owner_backend.dart';
+import '../core/owner_brand_text.dart';
 import '../core/owner_l10n.dart';
 import '../core/owner_olap_client.dart';
 import '../core/owner_state.dart';
@@ -15,9 +16,8 @@ import '../ui/owner_text.dart';
 String _tr(BuildContext context, String text) =>
     OwnerL10n.tr(OwnerScope.of(context).language, text);
 
-String _message(Object error) => error is OwnerApiException
-    ? error.message
-    : 'Не удалось загрузить данные Smart Horeca.';
+String _message(Object error) =>
+    ownerErrorMessage(error, 'Не удалось загрузить данные Smart Horeca.');
 
 bool _currentWorkspace(BuildContext context, OwnerOlapClient client) {
   final owner = OwnerScope.of(context);
@@ -95,7 +95,7 @@ class _OwnerOlapReportsScreenState extends State<OwnerOlapReportsScreen> {
       context: context,
       builder: (dialog) => AlertDialog(
         title: const OwnerText('Удалить отчёт?'),
-        content: Text(report.name),
+        content: Text(ownerBrandText(report.name)),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(dialog, false),
@@ -156,7 +156,7 @@ class _OwnerOlapReportsScreenState extends State<OwnerOlapReportsScreen> {
                           child: ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.table_chart_outlined),
-                        title: Text(report.name),
+                        title: Text(ownerBrandText(report.name)),
                         onTap: _loading ? null : () => _open(report),
                         trailing: PopupMenuButton<String>(
                           enabled: !_loading,
@@ -262,7 +262,7 @@ class _ReportEditorState extends State<_ReportEditor> {
         builder: (_) => _FieldPicker(title: title, fields: fields.toList()),
       );
 
-  String _label(String name) => _catalog?[name]?.title ?? name;
+  String _label(String name) => ownerBrandText(_catalog?[name]?.title ?? name);
 
   Future<void> _addField(String title, List<String> selected,
       bool Function(OwnerOlapField) allowed) async {
@@ -449,7 +449,7 @@ class _ReportEditorState extends State<_ReportEditor> {
       title: Text(_label(filter.field)),
       subtitle: Text(
           '${_tr(context, filter.exclude ? 'Исключить' : 'Включить')} · '
-          '${filter.values.join(', ')}',
+          '${ownerBrandText(filter.values.join(', '))}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis),
       onTap: _saving ? null : () => _editFilter(index: index),
@@ -480,8 +480,8 @@ class _FieldPickerState extends State<_FieldPicker> {
   Widget build(BuildContext context) {
     final matches = widget.fields
         .where((field) =>
-            field.title.toLowerCase().contains(_query) ||
-            field.name.toLowerCase().contains(_query))
+            ownerBrandText(field.title).toLowerCase().contains(_query) ||
+            ownerBrandText(field.name).toLowerCase().contains(_query))
         .toList();
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -516,10 +516,10 @@ class _FieldPickerState extends State<_FieldPicker> {
                           itemBuilder: (context, index) {
                             final field = matches[index];
                             return ListTile(
-                              title: Text(field.title),
+                              title: Text(ownerBrandText(field.title)),
                               subtitle: field.title == field.name
                                   ? null
-                                  : Text(field.name),
+                                  : Text(ownerBrandText(field.name)),
                               onTap: () => Navigator.pop(context, field),
                             );
                           },
@@ -562,7 +562,7 @@ class _FilterDialogState extends State<_FilterDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
         scrollable: true,
-        title: Text(widget.field.title),
+        title: Text(ownerBrandText(widget.field.title)),
         content: Form(
             key: _form,
             child: Column(
@@ -581,8 +581,7 @@ class _FilterDialogState extends State<_FilterDialog> {
                   onChanged: (value) =>
                       setState(() => _exclude = value ?? false),
                 ),
-                const OwnerText(
-                    'iiko не предоставляет список значений для этого поля.'),
+                const OwnerText('Введите значения фильтра вручную.'),
                 const SizedBox(height: 8),
                 TextFormField(
                   controller: _values,
@@ -743,7 +742,7 @@ class _FilterChoicesState extends State<_FilterChoices> {
                 slivers: [
                   SliverToBoxAdapter(
                       child: ListTile(
-                    title: Text(widget.field.title,
+                    title: Text(ownerBrandText(widget.field.title),
                         style: Theme.of(context).textTheme.titleLarge),
                     trailing:
                         CloseButton(onPressed: () => Navigator.pop(context)),
@@ -813,7 +812,7 @@ class _FilterChoicesState extends State<_FilterChoices> {
                         contentPadding:
                             const EdgeInsets.symmetric(horizontal: 16),
                         controlAffinity: ListTileControlAffinity.leading,
-                        title: Text(choice.value),
+                        title: Text(ownerBrandText(choice.value)),
                         value: checked,
                         onChanged: hasScope &&
                                 (checked ||
@@ -1120,7 +1119,7 @@ class _ReportTableState extends State<_ReportTable> {
           final value = row[depth];
           final group = _ReportGroup(
             depth,
-            value == null || value == '' ? '—' : value.toString(),
+            value == null || value == '' ? '—' : ownerBrandText(value.toString()),
             leaf ? row.sublist(widget.groupCount) : table.subtotal(path),
           );
           if (!leaf) _branches.add(group);
@@ -1153,7 +1152,7 @@ class _ReportTableState extends State<_ReportTable> {
           : num.tryParse(value.toString().replaceAll(',', '.'));
       if (numeric != null) return '${(numeric * 100).toStringAsFixed(2)}%';
     }
-    return value.toString();
+    return ownerBrandText(value.toString());
   }
 
   Widget _tableSliver(BuildContext context, double width) {
@@ -1260,9 +1259,9 @@ class _ReportTableState extends State<_ReportTable> {
                   : groups
                       .map((field) => field.restaurant
                           ? _tr(context, 'Ресторан')
-                          : field.title)
+                          : ownerBrandText(field.title))
                       .join(' → '),
-              measures.map((field) => field.title).toList(),
+              measures.map((field) => ownerBrandText(field.title)).toList(),
               heading: true,
               bold: true,
             ),
