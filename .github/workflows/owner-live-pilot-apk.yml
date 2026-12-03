@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 50
     env:
       SH_PILOT_ORIGIN: ${{ vars.SH_OWNER_API_ORIGIN || 'https://feature-owner-mobile-readonl.smarthoreca.pages.dev' }}
+      SH_PILOT_OLAP_ORIGIN: https://codex-owner-custom-olap.smarthoreca.pages.dev
       SH_FIREBASE_ANDROID_API_KEY: ${{ vars.SH_FIREBASE_ANDROID_API_KEY }}
       SH_FIREBASE_ANDROID_APP_ID: ${{ vars.SH_FIREBASE_ANDROID_APP_ID }}
       SH_FIREBASE_SENDER_ID: ${{ vars.SH_FIREBASE_SENDER_ID }}
@@ -43,6 +44,10 @@ jobs:
           done
           curl --fail --silent --show-error --location --retry 2 --max-time 20             "$SH_PILOT_ORIGIN/api/mobile/v1/health" -o /tmp/sh_owner_health.json
           node -e "const h=require('/tmp/sh_owner_health.json'); if(h.success!==true || h.service!=='Smart Horeca Owner Mobile API') { console.error('::error::Live Owner API health is invalid'); process.exit(1) }"
+          OLAP_STATUS="$(curl --silent --show-error --max-time 20 -w '%{http_code}' \
+            "$SH_PILOT_OLAP_ORIGIN/api/mobile/v1/olap-reports?action=filter-values" -o /tmp/sh_owner_olap.json)"
+          [[ "$OLAP_STATUS" == "401" ]] || { echo "::error::Owner OLAP must require authentication"; exit 1; }
+          node -e "const o=require('/tmp/sh_owner_olap.json'); if(o.code!=='TOKEN_REQUIRED') process.exit(1)"
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -85,6 +90,7 @@ jobs:
           fs.writeFileSync('/tmp/sh_owner_live_defines.json',JSON.stringify({
             SH_ENABLE_DEMO:'false',
             SH_API_BASE_URL:env.SH_PILOT_ORIGIN,
+            SH_OLAP_API_BASE_URL:env.SH_PILOT_OLAP_ORIGIN,
             SH_SUPABASE_URL:url,
             SH_SUPABASE_PUBLISHABLE_KEY:key,
             SH_FIREBASE_ANDROID_API_KEY:env.SH_FIREBASE_ANDROID_API_KEY,
