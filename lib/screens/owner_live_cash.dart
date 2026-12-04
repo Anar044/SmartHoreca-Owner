@@ -7,6 +7,7 @@ import '../core/owner_theme.dart';
 import '../ui/owner_components.dart';
 import '../ui/owner_text.dart';
 import '../ui/owner_data_freshness.dart';
+import 'owner_cash_archive.dart';
 import 'owner_live_reports.dart';
 
 /// POS operational cash status: uses /api/mobile/v1/cash, the same source as
@@ -155,6 +156,12 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
       const SizedBox(height: 12),
       const OwnerRestaurantPicker(),
       const SizedBox(height: 9),
+      TextButton.icon(
+        onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => const OwnerCashArchiveScreen())),
+        icon: const Icon(Icons.archive_outlined),
+        label: const OwnerText('Архив закрытых смен'),
+      ),
       if (data != null) ...[
         OwnerDataFreshness(data: data!, updating: loading),
       ],
@@ -253,6 +260,7 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
                       if(offline) ...[
                         OwnerText(switch (register['status']) {
                           'PENDING' when loading => '● Ожидаем ответ · сохранённые показатели',
+                          'UNAVAILABLE' when register['connected'] == true => '● Была на связи · заказы не обновились',
                           'PENDING' || 'UNAVAILABLE' => '● Нет ответа · сохранённые показатели',
                           _ => '● Офлайн · сохранённые показатели',
                         }, style: const TextStyle(fontSize:11,color:OwnerPalette.warning)),
