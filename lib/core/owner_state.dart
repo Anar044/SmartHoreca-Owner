@@ -183,22 +183,6 @@ class OwnerState extends ChangeNotifier {
     return 'cash:$workspaceId:${ids.join(',')}';
   }
 
-  Future<void> warmCash() async {
-    final ws = workspaceId;
-    if (!live || ws == null || selectedRestaurantIds.isEmpty) return;
-    final key = cashCacheKey;
-    if (cachedResponse(key, maxAge: const Duration(seconds: 30)) != null) return;
-    final epoch = cacheEpoch;
-    try {
-      final value = await OwnerBackend.getJson('/api/mobile/v1/cash',
-        workspaceId: ws, departmentIds: selectedRestaurantIds,
-        retryTransient: false);
-      if (live && cacheEpoch == epoch && workspaceId == ws && cashCacheKey == key) {
-        rememberResponse(key, value);
-      }
-    } catch (_) { /* Visible Cash screen owns retry/error presentation. */ }
-  }
-
   List<String> availableRestaurants = [
     'Ресторан Баку', 'Jelly Park', 'Jelly Metropark'
   ];
@@ -445,9 +429,6 @@ class OwnerState extends ChangeNotifier {
       // The accounting server queues heavy reads. Give the visible dashboard
       // priority over the 30-day background restaurant-activity scan.
       unawaited(loadSummary());
-      // POS has a separate source; warm it alongside Home without queuing
-      // another accounting report. Activity is loaded when its picker opens.
-      unawaited(warmCash());
       unawaited(OwnerPushService.syncScope(id,pushRestaurantIds)
         .catchError((Object _) {}));
     } else {

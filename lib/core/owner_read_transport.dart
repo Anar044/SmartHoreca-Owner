@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
@@ -38,6 +39,66 @@ class OwnerReadTransport {
   }) => streamReport
       ? _report('POST', uri, headers, timeout, body: body)
       : _client.post(uri, headers: headers, body: body).timeout(timeout);
+
+  Future<http.Response> cash(Uri uri, {
+    required Map<String, String> headers,
+    required Future<void> abortTrigger,
+    required void Function(Map<String, dynamic>) onProgress,
+  }) async {
+    final timeout = Completer<void>();
+    final request = http.AbortableRequest('GET', uri,
+      abortTrigger: Future.any([abortTrigger, timeout.future]));
+    request.headers.addAll({...headers, 'X-SH-Cash-Stream': '1'});
+    const idleTimeout = Duration(seconds: 80);
+    try {
+      final reply = await _client.send(request).timeout(idleTimeout);
+      if (reply.headers['x-sh-cash-stream'] != '1') {
+        return await http.Response.fromStream(reply).timeout(idleTimeout);
+      }
+      final registers = <String, Map<String, dynamic>>{};
+      final lines = reply.stream.timeout(idleTimeout)
+          .transform(utf8.decoder).transform(const LineSplitter());
+      await for (final line in lines) {
+        if (line.isEmpty) continue;
+        final event = jsonDecode(line);
+        if (event is! Map<String, dynamic> ||
+            event['data'] is! Map<String, dynamic>) {
+          break;
+        }
+        final data = event['data'] as Map<String, dynamic>;
+        switch (event['type']) {
+          case 'snapshot':
+            registers.clear();
+            for (final register in (data['registers'] as List)
+                .whereType<Map<String, dynamic>>()) {
+              registers[register['id'].toString()] = register;
+            }
+            onProgress(data);
+          case 'progress':
+            final register = event['register'];
+            if (register is Map<String, dynamic>) {
+              final id = register['id'].toString();
+              registers.remove(id);
+              registers[id] = register;
+            }
+            onProgress({...data, 'registers': [
+              ...registers.values.where((register) => register['online'] == true),
+              ...registers.values.where((register) => register['online'] != true),
+            ]});
+          case 'complete':
+          case 'error':
+            return http.Response(jsonEncode(data), (event['status'] as int?) ?? 200,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+        }
+      }
+    } on FormatException {
+      // A truncated response may have delivered valid partial data already.
+    } on TimeoutException {
+      timeout.complete();
+      rethrow;
+    }
+    throw http.ClientException('Incomplete cash response.', uri);
+  }
 
   Future<http.Response> _report(
     String method, Uri uri, Map<String, String> headers, Duration timeout,

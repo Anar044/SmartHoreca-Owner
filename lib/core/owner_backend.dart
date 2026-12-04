@@ -302,6 +302,56 @@ class OwnerBackend {
     }
   }
 
+  static Map<String, String> _readHeaders(String token, String? workspaceId,
+      Iterable<String>? departmentIds) {
+    final ids = (departmentIds ?? const <String>[])
+        .where((id) => id.isNotEmpty).toList()..sort();
+    return {
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $token',
+      if (workspaceId != null && workspaceId.isNotEmpty)
+        'X-SH-Workspace-Id': workspaceId,
+      if (ids.isNotEmpty) 'X-SH-Department-Ids': ids.join(','),
+    };
+  }
+
+  static Future<Map<String, dynamic>> cash({
+    required String workspaceId,
+    required Iterable<String> departmentIds,
+    required Future<void> abortTrigger,
+    required void Function(Map<String, dynamic>) onProgress,
+  }) async {
+    if (!configured) {
+      throw const OwnerApiException('NOT_CONFIGURED',
+        'Не настроено подключение приложения.', 503);
+    }
+    final uri = endpoint('/api/mobile/v1/cash');
+    if (uri.scheme != 'https') {
+      throw const OwnerApiException(
+        'HTTPS_REQUIRED', 'Требуется защищённое соединение HTTPS.', 400);
+    }
+    try {
+      final token = await freshAccessToken();
+      final headers = _readHeaders(token, workspaceId, departmentIds);
+      var reply = await _transport.cash(uri, headers: headers,
+        abortTrigger: abortTrigger, onProgress: onProgress);
+      if (reply.statusCode == 401) {
+        final renewed = await freshAccessToken(forceRefresh: true);
+        headers['Authorization'] = 'Bearer $renewed';
+        reply = await _transport.cash(uri, headers: headers,
+          abortTrigger: abortTrigger, onProgress: onProgress);
+      }
+      return _decodeResponse(reply);
+    } on TimeoutException {
+      throw const OwnerApiException('API_TIMEOUT',
+        'Превышено время ожидания Smart Horeca. '
+        'Сервер или соединение временно недоступны.', 504);
+    } on http.ClientException {
+      throw const OwnerApiException('NETWORK_UNAVAILABLE',
+        'Не удалось связаться с Smart Horeca. Проверьте сеть.', 503);
+    }
+  }
+
   static Future<Map<String, dynamic>> getJson(
     String path, {
     String? workspaceId,
@@ -322,17 +372,7 @@ class OwnerBackend {
       throw const OwnerApiException(
           'HTTPS_REQUIRED', 'Требуется защищённое соединение HTTPS.', 400);
     }
-    final headers = <String, String>{
-      'Accept': 'application/json',
-      'Authorization': 'Bearer $token',
-    };
-    if (workspaceId != null && workspaceId.isNotEmpty) {
-      headers['X-SH-Workspace-Id'] = workspaceId;
-    }
-    if (departmentIds != null) {
-      final ids = departmentIds.where((x) => x.isNotEmpty).toList()..sort();
-      if (ids.isNotEmpty) headers['X-SH-Department-Ids'] = ids.join(',');
-    }
+    final headers = _readHeaders(token, workspaceId, departmentIds);
     // Refresh once on 401 for safe reads. 403 is an actual permission denial,
     // never retried. POST is never replayed (it may create an AI message).
     final maxTransientAttempts = retryTransient ? 3 : 1;

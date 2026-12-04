@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../core/owner_backend.dart';
+import '../core/owner_l10n.dart';
 import '../core/owner_state.dart';
 import '../core/owner_theme.dart';
 import '../ui/owner_components.dart';
@@ -19,6 +21,7 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
   String scope = '';
   int _cacheEpoch = -1;
   int generation = 0;
+  Completer<void>? _cashLoad;
   bool loading = true;
   double? lastLoadSeconds;
   String? error;
@@ -39,6 +42,8 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
       // Use a same-tenant, same-department recent snapshot when revisiting
       // Cash. Never flash previous organization data during a scope change.
       ++generation;
+      _cashLoad?.complete();
+      _cashLoad = null;
       data = owner.cachedResponse(key);
       error = accessChanged ? 'Доступ изменился. Обновите данные.' : null;
       loading = data == null && !accessChanged;
@@ -51,7 +56,14 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _cashLoad?.complete();
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    if (_cashLoad != null) return;
     final owner = OwnerScope.of(context);
     final workspace = owner.workspaceId;
     final ids = owner.selectedRestaurantIds;
@@ -60,14 +72,19 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
       return;
     }
     final seq = ++generation;
+    final request = Completer<void>();
+    _cashLoad = request;
     final watch=Stopwatch()..start();
     // Retain the last verified snapshot during a manual refresh. It is only
     // retained for the same selected restaurant scope.
     setState(() { loading = true; error = null; });
     try {
-      final payload = await OwnerBackend.getJson('/api/mobile/v1/cash',
-        workspaceId: workspace, departmentIds: ids,
-        retryTransient: false); // fail promptly instead of tripling POS load
+      final payload = await OwnerBackend.cash(workspaceId: workspace,
+        departmentIds: ids, abortTrigger: request.future,
+        onProgress: (snapshot) {
+          if (!mounted || seq != generation) return;
+          setState(() => data = snapshot);
+        });
       if (!mounted || seq != generation) return;
       owner.rememberResponse(scope, payload);
       setState(() {
@@ -81,10 +98,13 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
         owner.discardUnauthorizedSnapshots();
         data = null;
       }
+      if ((data?['registers'] as List?)?.isEmpty == true) data = null;
       setState(() { loading = false;
         lastLoadSeconds = watch.elapsedMilliseconds / 1000;
         error = ownerErrorMessage(e, 'Не удалось загрузить кассы.');
       });
+    } finally {
+      if (identical(_cashLoad, request)) _cashLoad = null;
     }
   }
 
@@ -108,13 +128,21 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
     final state = OwnerScope.of(context);
     final registers = (data?['registers'] as List? ?? [])
       .whereType<Map<String, dynamic>>().toList();
+    final pending = (data?['pendingRegisterIds'] as List? ?? []).length;
+    final noResponse = (data?['noResponseCount'] as int? ?? 0) +
+        (loading ? 0 : pending);
+    final online = registers.where((register) => register['online'] == true).length;
+    final offline = registers.where((register) => register['status'] == 'OFFLINE' ||
+        (register['online'] == false && register['status'] == null)).length;
+    final language = state.language;
+    final counts = [
+      '$online ${OwnerL10n.tr(language, 'онлайн')}',
+      '$offline ${OwnerL10n.tr(language, 'офлайн')}',
+      if (loading && pending > 0)
+        '${OwnerL10n.tr(language, 'Ожидаем ответ от касс')} $pending',
+      if (noResponse > 0) '${OwnerL10n.tr(language, 'Без ответа')} $noResponse',
+    ];
     final partial = data?['partial'] == true;
-    final lastFetched=DateTime.tryParse((data?['updatedAt']??'').toString());
-    // An unrefreshed result is a historical observation, not proof that POS
-    // remains online. Do not mislabel a stale cached status as live.
-    final statusIsStale=lastFetched==null ||
-        DateTime.now().toUtc().difference(lastFetched.toUtc()) >
-        const Duration(seconds:90);
     final totals = (data?['totals'] as Map?) ??
         (data?['availableTotals'] as Map?) ?? {};
     final coverageSuffix = partial ? ' (доступные кассы)' : '';
@@ -150,6 +178,9 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
             icon: const Icon(Icons.refresh), label: const OwnerText('Повторить')),
         ]))
       else ...[
+        if (data?['feedAvailable'] == false)
+          const OwnerText('Не удалось получить список подключённых касс.',
+            style: TextStyle(color: OwnerPalette.warning)),
         if (error != null) ...[
           const OwnerCard(child: OwnerText('Не удалось обновить данные. '
             'Ниже оставлены результаты последнего успешного запроса.',
@@ -180,11 +211,9 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
             color: OwnerPalette.muted(context))),
         const SizedBox(height: 13),
         Row(children: [
-          Expanded(child: Text(
-            '${data?['onlineCount'] ?? registers.where((r)=>r['online']!=false).length}'
-            ' онлайн · ${data?['offlineCount'] ?? registers.where((r)=>r['online']==false).length} офлайн',
+          Expanded(child: Text(counts.join(' · '),
             style: const TextStyle(fontWeight: FontWeight.bold))),
-          TextButton.icon(onPressed: _load,
+          TextButton.icon(onPressed: loading ? null : _load,
             icon: const Icon(Icons.refresh), label: const OwnerText('Обновить')),
         ]),
         const SizedBox(height: 9),
@@ -192,6 +221,10 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
           Builder(builder: (context) {
             final offline=register['online']==false;
             final lastSeenTime=lastSeen(register['lastSeenAt']);
+            final lastFetched=DateTime.tryParse(
+              '${register['lastSeenAt'] ?? data?['updatedAt'] ?? ''}');
+            final statusIsStale=lastFetched==null ||
+                DateTime.now().difference(lastFetched) > const Duration(seconds:90);
             return Padding(
               padding:const EdgeInsets.only(bottom:9),
               child:OwnerCard(
@@ -218,8 +251,11 @@ class _OwnerLiveCashScreenState extends State<OwnerLiveCashScreen> {
                       Text(restaurants[register['departmentId']?.toString()] ?? '—',
                         style:TextStyle(fontSize:12,color:OwnerPalette.muted(context))),
                       if(offline) ...[
-                        const OwnerText('● Офлайн · сохранённые показатели',
-                          style:TextStyle(fontSize:11,color:OwnerPalette.warning)),
+                        OwnerText(switch (register['status']) {
+                          'PENDING' when loading => '● Ожидаем ответ · сохранённые показатели',
+                          'PENDING' || 'UNAVAILABLE' => '● Нет ответа · сохранённые показатели',
+                          _ => '● Офлайн · сохранённые показатели',
+                        }, style: const TextStyle(fontSize:11,color:OwnerPalette.warning)),
                         Text('Последняя связь: $lastSeenTime',
                           style:TextStyle(fontSize:11,color:OwnerPalette.muted(context))),
                       ] else
@@ -316,7 +352,7 @@ class _RegisterDetailState extends State<_RegisterDetail> {
       appBar: AppBar(title: Text(name)),
       body: OwnerScreenFrame(children: [
         OwnerHeading(widget.restaurant,caption:offline
-          ?'Офлайн • сохранённое состояние на момент последней связи'
+          ?'Сохранённое состояние на момент последнего ответа кассы'
           :'Заказы кассы • открытые и закрытые'),
         const SizedBox(height:12),
         if(offline) ...[

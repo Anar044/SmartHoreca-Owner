@@ -86,4 +86,45 @@ void main() {
     expect(reply.statusCode, 403);
     expect(jsonDecode(reply.body)['message'], 'Нет доступа.');
   });
+
+  test('cash shows each response before the stream completes', () async {
+    final chunks = StreamController<List<int>>();
+    final transport = OwnerReadTransport(client: MockClient.streaming((request, _) async {
+      expect(request.headers['X-SH-Cash-Stream'], '1');
+      return http.StreamedResponse(chunks.stream, 200,
+        headers: {'x-sh-cash-stream': '1'});
+    }));
+    addTearDown(transport.close);
+    final snapshots = <Map<String, dynamic>>[];
+    final fastDisplayed = Completer<void>();
+    final result = transport.cash(uri, headers: headers,
+      abortTrigger: Completer<void>().future, onProgress: (snapshot) {
+        snapshots.add(snapshot);
+        if (snapshots.length == 2) fastDisplayed.complete();
+      });
+    void send(Map<String, dynamic> data) => chunks.add(utf8.encode('${jsonEncode(data)}\n'));
+    const saved = {'id': 'slow', 'online': false, 'status': 'PENDING'};
+    const fast = {'id': 'fast', 'online': true, 'name': 'Быстрая касса'};
+    const slow = {'id': 'slow', 'online': true};
+    send({'type': 'snapshot', 'data': {'registers': [saved]}});
+    send({'type': 'progress', 'data': {'onlineCount': 1}, 'register': fast});
+    await fastDisplayed.future;
+    expect(snapshots.last['registers'], [fast, saved]);
+
+    send({'type': 'progress', 'data': {'onlineCount': 2}, 'register': slow});
+    send({'type': 'complete', 'data': {'registers': [fast, slow]}});
+    await chunks.close();
+    final reply = await result;
+    expect(snapshots.last['registers'], [fast, slow]);
+    expect(jsonDecode(reply.body)['registers'], [fast, slow]);
+  });
+
+  test('cash accepts a JSON response from an older server', () async {
+    final transport = OwnerReadTransport(client: MockClient((_) async =>
+        http.Response('{"success":true}', 200)));
+    addTearDown(transport.close);
+    final reply = await transport.cash(uri, headers: headers,
+      abortTrigger: Completer<void>().future, onProgress: (_) => fail('Unexpected progress'));
+    expect(jsonDecode(reply.body)['success'], true);
+  });
 }
