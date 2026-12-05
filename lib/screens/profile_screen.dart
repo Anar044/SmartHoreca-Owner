@@ -6,6 +6,7 @@ import '../ui/owner_components.dart';
 import '../core/owner_backend.dart';
 import '../core/owner_brand_text.dart';
 import '../core/owner_push_service.dart';
+import 'change_password_screen.dart';
 
 class OwnerProfileScreen extends StatefulWidget {
   const OwnerProfileScreen({super.key});
@@ -64,6 +65,39 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
               style: const TextStyle(fontSize: 11)),
           ])),
         ])),
+        if (state.live) ...[
+          const SizedBox(height: 12),
+          OwnerCard(
+            onTap: () {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+              state.showWorkspaceSwitcher();
+            },
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.swap_horiz),
+              title: Text(tr('Сменить организацию')),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          ),
+          const SizedBox(height: 12),
+          OwnerCard(
+            onTap: () async {
+              final changed = await Navigator.push<bool>(context,
+                MaterialPageRoute<bool>(
+                  builder: (_) => const OwnerChangePasswordScreen()));
+              if (changed != true || !context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(tr('Пароль изменён.')),
+              ));
+            },
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.lock_outline),
+              title: Text(tr('Изменить пароль')),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         OwnerCard(
           onTap: () {

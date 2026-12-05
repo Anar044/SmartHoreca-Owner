@@ -42,13 +42,22 @@ class _OwnerShellState extends State<OwnerShell> {
             children: [
               const Text('SH Owner', style: TextStyle(
                 fontSize: 17, fontWeight: FontWeight.w800)),
-              Text(OwnerL10n.tr(state.language, 'Ваш бизнес под контролем'),
+              Text(state.live ? state.workspaceName :
+                OwnerL10n.tr(state.language, 'Ваш бизнес под контролем'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 11, color: OwnerPalette.muted(context),
                   fontWeight: FontWeight.normal)),
             ],
           )),
         ]),
         actions: [
+          if (state.live)
+            IconButton(
+              tooltip: OwnerL10n.tr(state.language, 'Сменить организацию'),
+              onPressed: state.busy ? null : state.showWorkspaceSwitcher,
+              icon: const Icon(Icons.swap_horiz),
+            ),
           IconButton(
             tooltip: OwnerL10n.tr(state.language, 'Уведомления'),
             onPressed: () => Navigator.push(context, MaterialPageRoute<void>(

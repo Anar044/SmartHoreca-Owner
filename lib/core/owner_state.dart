@@ -67,6 +67,10 @@ class OwnerState extends ChangeNotifier {
   String? workspaceId;
   String workspaceName = '';
   List<Map<String, dynamic>> workspaces = [];
+  OwnerStage? _stageBeforeWorkspaceSwitch;
+  bool get switchingWorkspace => _stageBeforeWorkspaceSwitch != null;
+  bool get canCancelWorkspaceSwitch => switchingWorkspace &&
+      workspaces.any((item) => item['id'].toString() == workspaceId);
   Map<String, dynamic>? summary;
   int _summaryGeneration = 0;
   String? _dashboardKey;
@@ -296,6 +300,7 @@ class OwnerState extends ChangeNotifier {
   }
 
   Future<void> loadWorkspaces() async {
+    if (busy) return;
     busy = true;
     error = null;
     notifyListeners();
@@ -308,7 +313,8 @@ class OwnerState extends ChangeNotifier {
       if (e is OwnerApiException &&
           (e.code == 'SESSION_RELOGIN_REQUIRED' ||
            e.code == 'SESSION_MISSING')) {
-        stage = OwnerStage.signIn;
+        logOutPreview();
+        error = e.message;
       }
     } finally {
       busy = false;
@@ -343,14 +349,34 @@ class OwnerState extends ChangeNotifier {
       };
       throw OwnerApiException('OWNER_ACCESS_REQUIRED', message, 403);
     }
-    if (items.length == 1) {
+    if (items.length == 1 && !switchingWorkspace) {
       await _chooseWorkspace(items.first['id'].toString());
     } else {
       stage = OwnerStage.workspaces;
     }
   }
 
+  Future<void> showWorkspaceSwitcher() async {
+    if (!live || busy || switchingWorkspace) return;
+    _stageBeforeWorkspaceSwitch = stage;
+    stage = OwnerStage.workspaces;
+    await loadWorkspaces();
+  }
+
+  void cancelWorkspaceSwitch() {
+    if (busy || !canCancelWorkspaceSwitch) return;
+    stage = _stageBeforeWorkspaceSwitch!;
+    _stageBeforeWorkspaceSwitch = null;
+    error = null;
+    notifyListeners();
+  }
+
   Future<void> chooseWorkspace(String id) async {
+    if (busy) return;
+    if (switchingWorkspace && id == workspaceId) {
+      cancelWorkspaceSwitch();
+      return;
+    }
     busy = true;
     error = null;
     notifyListeners();
@@ -370,55 +396,57 @@ class OwnerState extends ChangeNotifier {
       '/api/mobile/v1/bootstrap', workspaceId: id);
     final restaurants = (data['restaurants'] as List? ?? [])
         .whereType<Map<String, dynamic>>().toList();
+    final restaurantIds = <String, String>{};
+    for (final restaurant in restaurants) {
+      final id = restaurant['id'].toString();
+      final name = (restaurant['name'] ?? id).toString();
+      var label = name;
+      if (restaurantIds.containsKey(label)) {
+        label = '$name · ${id.substring(0, id.length < 7 ? id.length : 7)}';
+      }
+      restaurantIds[label] = id;
+    }
+    final prior = await _prefs.getStringList('sh_owner_depts_$id');
+    ++_summaryGeneration;
     ++_activityGeneration;
+    if (workspaceId != id) clearResponseCache();
+    // The latest bootstrap, not a saved selection or session alone, authorizes
+    // restoring the phone's last confirmed figures.
+    final userId = data['user']?['id']?.toString() ?? '';
+    Map<String, OwnerSavedSnapshot> restored = {};
+    if (userId.isNotEmpty) {
+      final allowedIds = restaurantIds.values.toSet().toList()..sort();
+      restored = await _snapshots.activate(jsonEncode([
+        OwnerBackend.apiBase, userId, id, allowedIds, data['stateUpdatedAt'],
+      ]));
+    }
+    if (workspaceId != id) tabIndex = 0;
+    for (final entry in restored.entries) {
+      _responseCache[entry.key] = ownerBrandPayload(entry.value.data);
+      _responseCachedAt[entry.key] = entry.value.savedAt;
+    }
     departmentEvidence = {};
     activityWarning = null;
     activityLoading = false;
     activitySalesAvailable = false;
     activityBulkSelectionSafe = false;
-    restaurantIdsByName = {};
-    for (final restaurant in restaurants) {
-      final id = restaurant['id'].toString();
-      final name = (restaurant['name'] ?? id).toString();
-      var label = name;
-      if (restaurantIdsByName.containsKey(label)) {
-        label = '$name · ${id.substring(0, id.length < 7 ? id.length : 7)}';
-      }
-      restaurantIdsByName[label] = id;
-    }
-    availableRestaurants = restaurantIdsByName.keys.toList();
-    final prior = await _prefs.getStringList('sh_owner_depts_$id');
-    selectedRestaurants = prior == null
-      ? {...availableRestaurants}
-      : {
-          for (final entry in restaurantIdsByName.entries)
-            if (prior.contains(entry.value)) entry.key
-        };
-    // Do not silently widen a previously saved 4-restaurant selection to
-    // all 22 restaurants when IDs change or user access is reconfigured.
-    // A first login (prior == null) still explicitly defaults to all.
-    // When a saved selection no longer intersects available restaurants,
-    // ask the owner to choose rather than automatically query the whole CHAIN.
-    if(workspaceId!=id) clearResponseCache();
+    restaurantIdsByName = restaurantIds;
+    availableRestaurants = restaurantIds.keys.toList();
+    // A saved selection is restored by department ID. If none still match,
+    // ask for a new selection before querying that workspace's reports.
+    selectedRestaurants = {
+      for (final entry in restaurantIds.entries)
+        if (prior == null || prior.contains(entry.value)) entry.key,
+    };
     workspaceId = id;
-    // The latest bootstrap, not a saved selection or session alone, authorizes
-    // restoring the phone's last confirmed figures.
-    final userId = data['user']?['id']?.toString() ?? '';
-    if (userId.isNotEmpty) {
-      final allowedIds = restaurantIdsByName.values.toSet().toList()..sort();
-      final restored = await _snapshots.activate(jsonEncode([
-        OwnerBackend.apiBase, userId, id, allowedIds, data['stateUpdatedAt'],
-      ]));
-      for (final entry in restored.entries) {
-        _responseCache[entry.key] = ownerBrandPayload(entry.value.data);
-        _responseCachedAt[entry.key] = entry.value.savedAt;
-      }
-    }
     workspaceName =
         (data['workspace']?['name'] ?? 'Smart Horeca').toString();
     live = true;
     summary = null;
     dashboardError = null;
+    dashboardLoading = false;
+    lastDashboardLoadSeconds = null;
+    _stageBeforeWorkspaceSwitch = null;
     // The owner should not have to reconfirm restaurants on every login.
     // First sign-in defaults to all authorized restaurants; an explicit
     // saved selection is restored by immutable department IDs above.
@@ -646,7 +674,9 @@ class OwnerState extends ChangeNotifier {
       freshHistory || (slot.$1 != key && slot.$1 != compareKey));
 
     bool current() => generation == _summaryGeneration && live &&
-        stage == OwnerStage.shell && workspaceId == workspace &&
+        (stage == OwnerStage.shell ||
+         _stageBeforeWorkspaceSwitch == OwnerStage.shell) &&
+        workspaceId == workspace &&
         cacheEpoch == accessEpoch && setEquals(selectedRestaurantIds, ids);
     bool unauthorized(Object error) =>
         error is OwnerApiException && (error.status == 401 || error.status == 403);
@@ -835,8 +865,11 @@ class OwnerState extends ChangeNotifier {
     ++_summaryGeneration;
     live = false;
     stage = OwnerStage.signIn;
+    _stageBeforeWorkspaceSwitch = null;
     tabIndex = 0;
     workspaceId = null;
+    workspaceName = '';
+    workspaces = [];
     summary = null;
     _dashboardKey = null;
     dashboardComparisonLoading = false;

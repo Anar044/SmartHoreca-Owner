@@ -153,7 +153,7 @@ class _SmartHorecaOwnerAppState extends State<SmartHorecaOwnerApp> {
             OwnerStage.signIn => const OwnerSignInScreen(),
             OwnerStage.workspaces => const OwnerWorkspaceSelectScreen(),
             OwnerStage.restaurants => const OwnerRestaurantSelectScreen(),
-            OwnerStage.shell => const OwnerShell(),
+            OwnerStage.shell => OwnerShell(key: ValueKey(owner.workspaceId)),
           },
         ),
       ),

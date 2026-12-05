@@ -141,8 +141,48 @@ class OwnerBackend {
     if(address.isEmpty || !address.contains('@')) {
       throw const OwnerApiException('INVALID_EMAIL','Укажите корректный email.',400);
     }
-    await client.auth.resetPasswordForEmail(
-      address,redirectTo:'https://smarthoreca.pages.dev/reset-password.html');
+    // The recovery link opens in a browser that cannot read the app's PKCE
+    // verifier. Request an implicit recovery link without touching the app session.
+    final recovery = GoTrueClient(
+      url: Uri.parse(supabaseUrl).resolve('/auth/v1').toString(),
+      headers: {'apikey': supabasePublishableKey},
+      autoRefreshToken: false,
+      flowType: AuthFlowType.implicit,
+    );
+    try {
+      await recovery.resetPasswordForEmail(address,
+        redirectTo: 'https://smarthoreca.pages.dev/reset-password.html');
+    } finally {
+      recovery.dispose();
+    }
+  }
+
+  static Future<void> changePassword(String current, String next) async {
+    final user = hasSession ? client.auth.currentUser : null;
+    final email = user?.email;
+    if (user == null || email == null) {
+      throw const OwnerApiException(
+        'SESSION_MISSING', 'Войдите в аккаунт.', 401);
+    }
+    try {
+      final confirmed = await client.auth.signInWithPassword(
+        email: email, password: current);
+      if (confirmed.user?.id != user.id) {
+        throw const OwnerApiException('SESSION_CHANGED',
+          'Аккаунт изменился. Откройте экран заново.', 401);
+      }
+      await client.auth.updateUser(UserAttributes(
+        password: next, currentPassword: current));
+    } on AuthException catch (error) {
+      final message = switch (error.code) {
+        'invalid_credentials' || 'current_password_mismatch' =>
+          'Текущий пароль неверен.',
+        'same_password' => 'Новый пароль должен отличаться от текущего.',
+        'weak_password' => 'Выберите более надёжный пароль.',
+        _ => 'Не удалось изменить пароль. Попробуйте ещё раз.',
+      };
+      throw OwnerApiException('PASSWORD_CHANGE_FAILED', message, 400);
+    }
   }
 
   static Future<void> signIn(String email, String password) async {

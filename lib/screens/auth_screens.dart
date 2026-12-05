@@ -114,6 +114,11 @@ class _OwnerSignInScreenState extends State<OwnerSignInScreen> {
                         OwnerForgotPasswordScreen(initialEmail: email.text.trim()))),
                   child: Text(tr('Забыли пароль?')),
                 ),
+                Text(
+                  tr('Первый вход? Откройте приглашение из письма и задайте пароль.'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: OwnerPalette.muted(context)),
+                ),
                 const SizedBox(height: 12),
                 if (!OwnerBackend.configured)
                   Text(tr('Сервис временно недоступен. Попробуйте позже.'),
@@ -241,34 +246,53 @@ class OwnerWorkspaceSelectScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = OwnerScope.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const OwnerText('Мои организации')),
-      body: OwnerScreenFrame(children: [
-        const OwnerHeading('Выберите организацию',
-            caption: 'Доступны только организации вашего аккаунта.'),
-        const SizedBox(height: 13),
-        if (state.error != null)
-          Padding(padding: const EdgeInsets.only(bottom: 12),
-              child: Text(OwnerL10n.tr(state.language,state.error!),
-                  style: const TextStyle(color: OwnerPalette.error))),
-        for (final w in state.workspaces) ...[
-          OwnerCard(
-            onTap: state.busy ? null :
-              () => state.chooseWorkspace(w['id'].toString()),
-            child: Row(children: [
-              Icon(Icons.business, color: OwnerPalette.accent(context)),
-              const SizedBox(width: 12),
-              Expanded(child: Text(
-                (w['name'] ?? 'Smart Horeca').toString(),
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              )),
-              const Icon(Icons.chevron_right),
-            ]),
-          ),
-          const SizedBox(height: 9),
-        ],
-        if (state.busy) const Center(child: CircularProgressIndicator()),
-      ]),
+    final canGoBack = state.canCancelWorkspaceSwitch && !state.busy;
+    String tr(String text) => OwnerL10n.tr(state.language, text);
+    return PopScope(
+      canPop: !state.switchingWorkspace,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && canGoBack) state.cancelWorkspaceSwitch();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const OwnerText('Мои организации'),
+          leading: canGoBack ? BackButton(onPressed: state.cancelWorkspaceSwitch) : null,
+        ),
+        body: OwnerScreenFrame(children: [
+          const OwnerHeading('Выберите организацию',
+              caption: 'Доступны только организации вашего аккаунта.'),
+          const SizedBox(height: 13),
+          if (state.error != null) ...[
+            Text(tr(state.error!), style: const TextStyle(color: OwnerPalette.error)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: state.busy ? null : state.loadWorkspaces,
+                child: const OwnerText('Повторить загрузку организаций'),
+              ),
+            ),
+          ],
+          for (final workspace in state.workspaces) ...[
+            OwnerCard(
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                enabled: !state.busy,
+                onTap: () => state.chooseWorkspace(workspace['id'].toString()),
+                leading: Icon(Icons.business, color: OwnerPalette.accent(context)),
+                title: Text((workspace['name'] ?? 'Smart Horeca').toString()),
+                subtitle: workspace['id'].toString() == state.workspaceId
+                    ? const OwnerText('Текущая организация')
+                    : null,
+                trailing: Icon(workspace['id'].toString() == state.workspaceId
+                    ? Icons.check_rounded
+                    : Icons.chevron_right),
+              ),
+            ),
+            const SizedBox(height: 9),
+          ],
+          if (state.busy) const Center(child: CircularProgressIndicator()),
+        ]),
+      ),
     );
   }
 }
@@ -297,7 +321,17 @@ class _OwnerRestaurantSelectScreenState extends State<OwnerRestaurantSelectScree
     }).toList();
     String tr(String ru) => OwnerL10n.tr(state.language, ru);
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Выбор ресторанов'))),
+      appBar: AppBar(
+        title: Text(tr('Выбор ресторанов')),
+        actions: [
+          if (state.live)
+            IconButton(
+              tooltip: tr('Сменить организацию'),
+              onPressed: state.busy ? null : state.showWorkspaceSwitcher,
+              icon: const Icon(Icons.swap_horiz),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Column(children: [
           Expanded(child: ListView(
