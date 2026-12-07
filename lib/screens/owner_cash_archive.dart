@@ -198,7 +198,9 @@ class _OwnerCashArchiveScreenState extends State<OwnerCashArchiveScreen> {
       setState(() {
         if (!more ||
             (error is OwnerApiException &&
-                (error.status == 401 || error.status == 403))) _data = null;
+                (error.status == 401 || error.status == 403))) {
+          _data = null;
+        }
         _loading = false;
         _loadingMore = false;
         _error = ownerErrorMessage(error, 'Не удалось загрузить архив смен.');
