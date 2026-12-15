@@ -179,6 +179,7 @@ jobs:
             SH_API_BASE_URL: process.env.SH_OWNER_API_ORIGIN,
             SH_ASSISTANT_API_BASE_URL: process.env.SH_OWNER_ASSISTANT_ORIGIN,
             SH_OLAP_API_BASE_URL: process.env.SH_OWNER_OLAP_ORIGIN,
+            SH_CONTROL_API_BASE_URL: 'https://sh-owner-control.smarthoreca.pages.dev',
             SH_SUPABASE_URL: url,
             SH_SUPABASE_PUBLISHABLE_KEY: key,
             SH_FIREBASE_IOS_API_KEY: process.env.SH_FIREBASE_IOS_API_KEY||'',
