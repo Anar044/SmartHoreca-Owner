@@ -37,11 +37,14 @@ class OwnerBackend {
   static const olapApiBase = String.fromEnvironment(
     'SH_OLAP_API_BASE_URL', defaultValue: apiBase);
   static const olapReportsPath = '/api/mobile/v1/olap-reports';
+  static const controlApiBase = String.fromEnvironment(
+    'SH_CONTROL_API_BASE_URL', defaultValue: olapApiBase);
 
   static Uri endpoint(String path) {
     final origin = switch (path) {
       '/api/mobile/v1/assistant' => assistantApiBase,
       olapReportsPath => olapApiBase,
+      '/api/mobile/v1/purchase-review' || '/api/mobile/v1/control' => controlApiBase,
       _ => apiBase,
     };
     return Uri.parse('$origin$path');

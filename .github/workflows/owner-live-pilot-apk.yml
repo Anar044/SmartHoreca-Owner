@@ -91,6 +91,7 @@ jobs:
             SH_ENABLE_DEMO:'false',
             SH_API_BASE_URL:env.SH_PILOT_ORIGIN,
             SH_OLAP_API_BASE_URL:env.SH_PILOT_OLAP_ORIGIN,
+            SH_CONTROL_API_BASE_URL:'https://sh-owner-control.smarthoreca.pages.dev',
             SH_SUPABASE_URL:url,
             SH_SUPABASE_PUBLISHABLE_KEY:key,
             SH_FIREBASE_ANDROID_API_KEY:env.SH_FIREBASE_ANDROID_API_KEY,

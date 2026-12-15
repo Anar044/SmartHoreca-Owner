@@ -1,3 +1,4 @@
+import 'owner_control.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
@@ -576,6 +577,16 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
     return Column(children: [
       Expanded(child: OwnerScreenFrame(onRefresh: _refreshCurrentConversation, children: [
       const OwnerRestaurantPicker(),
+      OutlinedButton.icon(
+        icon: const Icon(Icons.monitor_heart_outlined),
+        label: Text(state.selectedRestaurantIds.length == 1
+            ? 'AI Контроль' : 'AI Контроль · выберите один ресторан'),
+        onPressed: voiceBusy || state.selectedRestaurantIds.length != 1 || state.workspaceId == null
+            ? null : () => Navigator.push(context, MaterialPageRoute(
+                builder: (_) => OwnerControl(workspace: state.workspaceId!,
+                    restaurant: state.selectedRestaurantIds.single,
+                    name: state.selectedRestaurants.first))),
+      ),
       const SizedBox(height: 12),
       const OwnerHeading('AI Smart Horeca Assistant', prominent: true),
       const SizedBox(height: 10),
