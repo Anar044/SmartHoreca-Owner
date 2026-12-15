@@ -6,6 +6,7 @@ import '../core/owner_theme.dart';
 import '../core/owner_l10n.dart';
 import '../ui/owner_components.dart';
 import '../ui/owner_brand.dart';
+import 'owner_control.dart';
 
 const bool _allowPreview = bool.fromEnvironment(
   'SH_ENABLE_DEMO', defaultValue: true);
@@ -304,6 +305,7 @@ class OwnerRestaurantSelectScreen extends StatefulWidget {
 }
 
 class _OwnerRestaurantSelectScreenState extends State<OwnerRestaurantSelectScreen> {
+  bool _openingControl = false;
   String _filter='all';
   String _query='';
   @override
@@ -453,6 +455,21 @@ class _OwnerRestaurantSelectScreenState extends State<OwnerRestaurantSelectScree
               ],
             ],
           )),
+          if (state.live && state.workspaceId != null &&
+              state.selectedRestaurantIds.length == 1)
+            TextButton.icon(
+              onPressed: _openingControl ? null : () async {
+                setState(() => _openingControl = true);
+                try {
+                  await configureRestaurantControl(context, state);
+                } finally {
+                  if (mounted) setState(() => _openingControl = false);
+                }
+              },
+              icon: const Icon(Icons.tune_rounded),
+              label: Text(_openingControl
+                  ? 'Открываем настройки…' : 'Формат ресторана и AI Контроль'),
+            ),
           Padding(padding: const EdgeInsets.all(16),
             child: SizedBox(width: double.infinity, height: 52,
               child: FilledButton(

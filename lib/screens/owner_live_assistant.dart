@@ -1,4 +1,4 @@
-import 'owner_control.dart';
+import '../core/control_rules.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
@@ -479,6 +479,32 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
     final message = (preset ?? controller.text).trim();
     if (message.isEmpty || owner.workspaceId == null) return;
 
+    if(message.length<=300 && parseControlCommand(message,null)!=null){
+      final ids=owner.selectedRestaurantIds;
+      if(ids.length!=1){
+        setState(()=>error='Для изменения правила выберите один ресторан.');
+        return;
+      }
+      final ws=owner.workspaceId!;
+      bool currentScope()=>mounted&&_generation==generation&&owner.workspaceId==ws&&owner.selectedRestaurantIds.length==1&&owner.selectedRestaurantIds.single==ids.single;
+      setState((){sending=true;error=null;});
+      try{
+        final reply=await confirmControlCommand(context,message,ws,ids.single,owner.selectedRestaurants.first,currentScope);
+        if(reply!=null&&currentScope()){
+          setState((){
+            conversation.add(_OwnerAssistantMessage('user',message));
+            conversation.add(_OwnerAssistantMessage('assistant',reply));
+            controller.clear();
+          });
+          owner.controlChanged();
+        }
+      }catch(e){
+        if(currentScope())setState(()=>error=ownerErrorMessage(e,'Проверьте настройки контроля.'));
+      }finally{
+        if(mounted&&generation==_generation)setState(()=>sending=false);
+      }
+      return;
+    }
     // A follow-up asking to visualize already-rendered verified report rows
     // is fulfilled locally, without a fresh AI or accounting-server query.
     // The active conversation is reset whenever workspace/restaurants change.
@@ -577,16 +603,6 @@ class _OwnerLiveAssistantScreenState extends State<OwnerLiveAssistantScreen> {
     return Column(children: [
       Expanded(child: OwnerScreenFrame(onRefresh: _refreshCurrentConversation, children: [
       const OwnerRestaurantPicker(),
-      OutlinedButton.icon(
-        icon: const Icon(Icons.monitor_heart_outlined),
-        label: Text(state.selectedRestaurantIds.length == 1
-            ? 'AI Контроль' : 'AI Контроль · выберите один ресторан'),
-        onPressed: voiceBusy || state.selectedRestaurantIds.length != 1 || state.workspaceId == null
-            ? null : () => Navigator.push(context, MaterialPageRoute(
-                builder: (_) => OwnerControl(workspace: state.workspaceId!,
-                    restaurant: state.selectedRestaurantIds.single,
-                    name: state.selectedRestaurants.first))),
-      ),
       const SizedBox(height: 12),
       const OwnerHeading('AI Smart Horeca Assistant', prominent: true),
       const SizedBox(height: 10),

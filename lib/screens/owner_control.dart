@@ -1,8 +1,11 @@
+import '../core/control_rules.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/owner_backend.dart';
 import '../core/owner_state.dart';
+import '../core/owner_theme.dart';
+import 'control_settings.dart';
 
 List<String> salesReview(Map data, int revenueLimit, int checkLimit) {
   final metrics = data['metrics'] as Map?;
@@ -22,7 +25,7 @@ List<String> salesReview(Map data, int revenueLimit, int checkLimit) {
       return '$name • нет сопоставимых данных';
     }
     final change = (current / previous - 1) * 100;
-    final flag = change < -limit - 1e-8 ? '↓ Выше порога падения. ' : '';
+    final flag = change < -limit - 1e-8 ? '↓ Падение больше $limit% · ' : '';
     return '$flag$name  ${previous.toStringAsFixed(2)} → ${current.toStringAsFixed(2)} (${change.toStringAsFixed(1)}%)';
   }
 
@@ -39,7 +42,11 @@ class OwnerControl extends StatefulWidget {
       {super.key,
       required this.workspace,
       required this.restaurant,
-      required this.name});
+      required this.name,
+      required this.choose,
+      this.demo = false});
+  final VoidCallback? choose;
+  final bool demo;
   final String workspace, restaurant, name;
   @override
   State<OwnerControl> createState() => _OwnerControlState();
@@ -73,14 +80,106 @@ class _OwnerControlState extends State<OwnerControl> {
   final limits = [10, 15, 10, 35];
   bool enabled = false;
   String zone = 'Asia/Baku';
-  String categories = '';
+  List<Map<String, dynamic>> categories = [];
   int? version;
   String? lastRun;
+  Map<String, dynamic> rules = {...controlDefaults};
+  Map? report;
+  List<Map> history = [];
+  bool expanded = false;
+  bool supportsReport = false;
+  String? reportError;
+  Future<void> loadOperations() async {
+    if (!supportsReport) return;
+    try {
+      final result = await OwnerBackend.getJson(controlPath,
+          workspaceId: widget.workspace,
+          departmentIds: [widget.restaurant],
+          query: {'view': 'report'},
+          retryTransient: false,
+          timeout: const Duration(seconds: 100));
+      if (result['report'] is! Map) throw const FormatException();
+      if (mounted) setState(() => report = result['report']);
+    } catch (_) {
+      if (mounted) {
+        setState(
+            () => reportError = 'Не удалось обновить дополнительные проверки.');
+      }
+    }
+  }
+
+  Future<void> showHistory() async {
+    await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (ctx) => StatefulBuilder(
+            builder: (ctx, update) => SafeArea(
+                child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxHeight: MediaQuery.sizeOf(ctx).height * .8),
+                    child: ListView(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                        children: [
+                          const Text('История уведомлений',
+                              style: TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 12),
+                          if (history.isEmpty)
+                            const Text(
+                                'Здесь появятся уведомления фонового контроля и ежедневные сводки.'),
+                          for (final h in history)
+                            ExpansionTile(
+                                leading: Icon(h['seen'] == null
+                                    ? Icons.mark_email_unread_outlined
+                                    : Icons.drafts_outlined),
+                                title: Text(h['title']),
+                                subtitle: Text(
+                                    DateTime.fromMillisecondsSinceEpoch(
+                                            h['created'])
+                                        .toString()
+                                        .substring(0, 16)),
+                                onExpansionChanged: (opened) async {
+                                  if (!opened || h['seen'] != null) return;
+                                  try {
+                                    if (!widget.demo) {
+                                      await OwnerBackend.postJson(controlPath,
+                                          workspaceId: widget.workspace,
+                                          departmentIds: [
+                                            widget.restaurant
+                                          ],
+                                          payload: {
+                                            'action': 'seen',
+                                            'id': h['id']
+                                          });
+                                    }
+                                    if (mounted) setState(() => h['seen'] = 1);
+                                    if (ctx.mounted) update(() {});
+                                  } catch (_) {
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Не удалось отметить прочитанным')));
+                                    }
+                                  }
+                                },
+                                children: [
+                                  Padding(
+                                      padding: const EdgeInsets.all(14),
+                                      child: Text(h['body']))
+                                ])
+                        ])))));
+  }
+
   static const controlPath = '/api/mobile/v1/control';
   String type = types.first;
   late final String prefKey;
 
   bool loading = false;
+  bool syncing = false;
   String? warning;
   List<String>? sales;
   Map? purchases;
@@ -91,6 +190,11 @@ class _OwnerControlState extends State<OwnerControl> {
   @override
   void initState() {
     super.initState();
+    if (widget.demo) {
+      version = 0;
+      sample();
+      return;
+    }
     prefKey = jsonEncode([
       'control1',
       OwnerBackend.apiBase,
@@ -116,8 +220,7 @@ class _OwnerControlState extends State<OwnerControl> {
     } catch (_) {
       warning = 'Настройки устройства недоступны.';
     }
-    await sync();
-    if (mounted) run();
+    if (mounted) await refresh();
   }
 
   Future<void> sync() async {
@@ -128,21 +231,25 @@ class _OwnerControlState extends State<OwnerControl> {
           retryTransient: false);
       if (!mounted) return;
       final cfg = data['settings'] as Map?;
+      supportsReport = data['history'] is List;
+      history = (data['history'] as List? ?? []).cast<Map>();
+      rules = {
+        ...controlDefaults,
+        ...?(cfg?['rules'] as Map?)?.cast<String, dynamic>()
+      };
       if (cfg != null) {
         limits.setAll(0, (cfg['limits'] as List).cast<int>());
         type = types.contains(cfg['type']) ? cfg['type'] : types.first;
         enabled = cfg['enabled'] == true;
         zone = cfg['zone'];
-        categories = (cfg['categories'] as List)
-            .map((v) => "${v['name']} = ${v['limit']}")
-            .join('\n');
+        categories = (cfg['categories'] as List).cast<Map<String, dynamic>>();
       }
       version = data['version'] as int;
       final checked = data['checked'] as int?;
       final summary = data['summary'] as Map?;
       final status = const {
         'sent': 'push отправлен',
-        'quiet': 'без сигналов',
+        'quiet': 'нет новых уведомлений',
         'failed': 'ошибка отправки',
         'noDevice': 'нет устройства',
         'unconfigured': 'push не настроен',
@@ -170,6 +277,8 @@ class _OwnerControlState extends State<OwnerControl> {
       week = day(8);
       loading = true;
       purchases = null;
+      report = null;
+      reportError = null;
       stock = null;
       stockError = null;
       sales = null;
@@ -233,234 +342,652 @@ class _OwnerControlState extends State<OwnerControl> {
       }
     }
 
-    await Future.wait([read(true), read(false), readStock()]);
+    await Future.wait([read(true), read(false), readStock(), loadOperations()]);
     if (mounted) setState(() => loading = false);
   }
 
-  Future<void> configure() async {
-    final form = GlobalKey<FormState>();
-    var choice = type;
-    var active = enabled;
-    var tz = zone;
-    var rules = <Map<String, dynamic>>[];
-    final values = [...limits];
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: const Text('Настройки ресторана'),
-                content: SingleChildScrollView(
-                    child: Form(
-                        key: form,
-                        child:
-                            Column(mainAxisSize: MainAxisSize.min, children: [
-                          DropdownButtonFormField<String>(
-                              initialValue: type,
-                              isExpanded: true,
-                              decoration:
-                                  const InputDecoration(labelText: 'Формат'),
-                              items: [
-                                for (final t in types)
-                                  DropdownMenuItem(value: t, child: Text(t))
-                              ],
-                              onChanged: (v) => choice = v!),
-                          for (var i = 0; i < values.length; i++)
-                            TextFormField(
-                                initialValue: values[i].toString(),
-                                keyboardType: TextInputType.number,
-                                decoration: InputDecoration(
-                                    labelText: labels[i], suffixText: '%'),
-                                validator: (v) {
-                                  final n = int.tryParse(v ?? '') ?? 0;
-                                  final max = i == 0 ? 500 : 100;
-                                  return n < 1 || n > max
-                                      ? 'От 1 до $max'
-                                      : null;
-                                },
-                                onSaved: (v) => values[i] = int.parse(v!)),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                              initialValue: categories,
-                              minLines: 2,
-                              maxLines: 5,
-                              decoration: const InputDecoration(
-                                  labelText: 'Лимиты категорий, %',
-                                  hintText: 'Бургеры = 35\nНапитки = 40',
-                                  helperText: 'По одной категории в строке'),
-                              validator: (value) {
-                                rules = [];
-                                for (final line in (value ?? '').split('\n')) {
-                                  if (line.trim().isEmpty) continue;
-                                  final parts = line.split('=');
-                                  final n =
-                                      int.tryParse(parts.last.trim()) ?? 0;
-                                  if (parts.length != 2 ||
-                                      parts.first.trim().isEmpty ||
-                                      n < 1 ||
-                                      n > 100) {
-                                    return 'Пример: Бургеры = 35';
-                                  }
-                                  rules.add(
-                                      {'name': parts.first.trim(), 'limit': n});
-                                }
-                                return null;
-                              }),
-                          TextFormField(
-                              initialValue: zone,
-                              decoration: const InputDecoration(
-                                  labelText: 'Часовой пояс ресторана'),
-                              onSaved: (v) => tz = v!.trim()),
-                          StatefulBuilder(
-                              builder: (context, refresh) => SwitchListTile(
-                                  contentPadding: EdgeInsets.zero,
-                                  title: const Text('Фоновый контроль'),
-                                  subtitle: const Text(
-                                      'Закупки и прогноз себестоимости. Push на подключённые устройства.'),
-                                  value: active,
-                                  onChanged: (v) => refresh(() => active = v))),
-                        ]))),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Отмена')),
-                  FilledButton(
-                      onPressed: () {
-                        if (form.currentState!.validate()) {
-                          form.currentState!.save();
-                          Navigator.pop(context, true);
-                        }
-                      },
-                      child: const Text('Применить'))
-                ]));
-    if (!mounted || ok != true) return;
-    setState(() => loading = true);
-    try {
-      await OwnerBackend.postJson(controlPath,
-          workspaceId: widget.workspace,
-          departmentIds: [widget.restaurant],
-          payload: {
-            'version': version,
-            'settings': {
-              'limits': values,
-              'type': choice,
-              'zone': tz,
-              'enabled': active,
-              'categories': rules
-            }
-          },
-          timeoutMessage: 'Проверьте сохранение настроек после обновления.');
-      if (!mounted) return;
-      await sync();
-      if (!mounted) return;
-      loading = false;
-      run();
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          loading = false;
-          warning = ownerErrorMessage(
-              e, 'Не удалось подтвердить сохранение. Обновите экран.');
-        });
+  void sample() {
+    enabled = true;
+    lastRun = '2026-12-15 11:48 · без отклонений в закупках';
+    today = '2026-12-15';
+    yesterday = '2026-12-14';
+    week = '2026-12-07';
+    purchases = {
+      'day': today,
+      'checked': 0,
+      'insufficient': 0,
+      'skipped': 0,
+      'alerts': [],
+      'impact': {'noBasis': true, 'count': 0, 'dishes': [], 'skipped': 0}
+    };
+    stock = {
+      'count': 4,
+      'rows': [
+        for (final name in ['Кола', 'Фанта', 'Кофе', 'Молоко'])
+          {
+            'productName': name,
+            'storeName': 'Бар',
+            'quantity': -3,
+            'unit': 'шт.',
+            'severity': 'NEGATIVE'
+          }
+      ]
+    };
+    sales = salesReview({}, 15, 10);
+    supportsReport = true;
+    report = {
+      'digest': [
+        'Итоги за 14.12',
+        'Выручка · 3 280 ₼',
+        'Средний чек · 20,50 ₼',
+        'Склад · 4 предупреждения'
+      ],
+      'checks': {
+        for (final e in {
+          'categories': 'Категории меню',
+          'cash': 'Касса',
+          'writeoffs': 'Списания',
+          'shortages': 'Недостачи'
+        }.entries)
+          e.key: {
+            'title': e.value,
+            'summary': 'В пределах лимита',
+            'count': 0,
+            'details': ['Демонстрационные данные']
+          }
       }
-    }
+    };
+    history = [
+      {
+        'title': 'Склад · 4 позиции',
+        'body': 'Отрицательные остатки в баре.',
+        'created': DateTime(2026, 12, 15, 11, 48).millisecondsSinceEpoch
+      }
+    ];
   }
 
-  String fmt(dynamic number) => (number as num).toStringAsFixed(2);
+  Future<void> refresh() async {
+    if (widget.demo || syncing || loading) return;
+    setState(() => syncing = true);
+    await sync();
+    if (!mounted) return;
+    syncing = false;
+    await run();
+  }
+
+  Future<void> configure() async {
+    final ok = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => ControlSettings(
+                name: widget.name,
+                types: types,
+                labels: labels,
+                initial: {
+                  'limits': limits,
+                  'rules': rules,
+                  'categories': categories,
+                  'type': type,
+                  'enabled': enabled,
+                  'zone': zone
+                },
+                save: (settings) async {
+                  if (widget.demo) {
+                    setState(() {
+                      enabled = settings['enabled'];
+                      rules = settings['rules'];
+                      type = settings['type'];
+                      zone = settings['zone'];
+                      limits.setAll(0, settings['limits']);
+                      categories = settings['categories'];
+                    });
+                    return;
+                  }
+                  try {
+                    await OwnerBackend.postJson(controlPath,
+                        workspaceId: widget.workspace,
+                        departmentIds: [widget.restaurant],
+                        payload: {'version': version, 'settings': settings},
+                        timeoutMessage:
+                            'Проверьте сохранение настроек после обновления.');
+                  } catch (e) {
+                    throw ownerErrorMessage(e,
+                        'Не удалось сохранить настройки. Повторите попытку.');
+                  }
+                })));
+    if (mounted && ok == true) await refresh();
+  }
+
+  String fmt(num n) => n.toStringAsFixed(2).replaceAll('.', ',');
+  String date(String? day) =>
+      day == null || day.length != 10 ? '' : day.split('-').reversed.join('.');
+  Future<void> details(String title, String caption, List<Widget> rows) =>
+      showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          showDragHandle: true,
+          backgroundColor: OwnerPalette.surface(context),
+          builder: (ctx) => SafeArea(
+              child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(ctx).height * .78),
+                  child: ListView(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                      children: [
+                        Row(children: [
+                          Expanded(
+                              child: Text(title,
+                                  style: const TextStyle(
+                                      fontSize: 21,
+                                      fontWeight: FontWeight.w700))),
+                          IconButton(
+                              tooltip: 'Закрыть',
+                              onPressed: () => Navigator.pop(ctx),
+                              icon: const Icon(Icons.close))
+                        ]),
+                        Text(caption,
+                            style: TextStyle(
+                                color: OwnerPalette.muted(ctx), height: 1.45)),
+                        for (final w in rows) ...[const Divider(height: 28), w]
+                      ]))));
+
   @override
   Widget build(BuildContext context) {
-    final result = purchases;
-    final title = Theme.of(context).textTheme.titleMedium;
-    return Scaffold(
-        appBar: AppBar(title: const Text('AI Контроль'), actions: [
-          IconButton(
-              tooltip: 'Настройки',
-              onPressed: loading || version == null ? null : configure,
-              icon: const Icon(Icons.tune))
-        ]),
-        body: ListView(padding: const EdgeInsets.all(18), children: [
-          Text(widget.name, style: Theme.of(context).textTheme.headlineSmall),
-          Text(type),
-          if (version != null)
-            Text(enabled
-                ? 'Фоновый контроль включён · $zone'
-                : 'Фоновый контроль выключен'),
-          if (enabled && version != null)
-            Text(lastRun ?? 'Ожидается первая проверка'),
-          if (warning != null) Text(warning!),
-          const SizedBox(height: 16),
-          if (loading) const LinearProgressIndicator(),
-          Text("Закупки · ${result?['day'] ?? today}", style: title),
-          Text('Рост свыше ${limits.first}% • цены в валюте ресторана'),
-          if (purchaseError != null) Text(purchaseError!),
-          if (result != null) ...[
-            Text(
-                'Проверено строк: ${result['checked']}. Мало истории: ${result['insufficient']}. Пропущено: ${result['skipped']}.'),
-            if ((result['alerts'] as List).isEmpty)
-              Text(result['checked'] == 0
-                  ? 'Нет строк для сравнения.'
-                  : 'По проверенным строкам превышений нет.'),
-            for (final a in result['alerts'])
-              Card(
-                  child: ListTile(
-                      title: Text("${a['productName']}  +${fmt(a['growth'])}%"),
-                      subtitle: Text(
-                          "${a['storeName']} · № ${a['invoice'] ?? '—'}\n${a['kind'] == 'recent' ? 'Средняя за 30 дней' : 'Средняя за 31–45 дней до сегодня'}\n${fmt(a['base'])} → ${fmt(a['price'])} × ${a['qty']}\nРазница по строке +${fmt(a['difference'])}"))),
-          ],
-          const Divider(height: 34),
-          Text('Прогноз себестоимости', style: title),
-          const Text(
-              'На порцию по продажам за 30 дней с учётом новых цен. Складская оценка не меняется.'),
-          if (result?['impactError'] != null) Text(result!['impactError']),
-          if (result?['impact'] case final Map impact) ...[
-            Text(impact['noBasis'] == true
-                ? 'Нет сопоставимых закупок.'
-                : "Изменилось блюд: ${impact['count']} · Пропусков: ${impact['skipped']}"),
-            for (final d in impact['dishes'])
-              Card(
-                  child: ListTile(
-                      title: Text("${d['name']} · ${fmt(d['percent'])}%"),
-                      subtitle: Text(
-                          "${d['category']} · лимит ${d['limit']}%\n${fmt(d['cost'])} → ${fmt(d['projected'])} за порцию\nСредняя цена продажи ${fmt(d['price'])}"),
-                      trailing: d['above'] == true
-                          ? const Icon(Icons.warning_amber_rounded,
-                              color: Colors.orange)
-                          : null)),
-          ],
-          const Divider(height: 34),
-          Text('Продажи · $yesterday', style: title),
-          Text('К $week • пороги падения ${limits[1]}% и ${limits[2]}%'),
-          if (salesError != null) Text(salesError!),
-          for (final line in sales ?? <String>[])
-            Padding(padding: const EdgeInsets.only(top: 10), child: Text(line)),
-          const SizedBox(height: 24),
-          Text('Склад · $today', style: title),
-          if (stockError != null) Text(stockError!),
-          if (stock != null) ...[
-            Text("Отрицательные и ниже минимума: ${stock!['count']}"),
-            for (final row in (stock!['rows'] as List).take(10))
-              ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                      "${row['productName']} · ${row['quantity']} ${row['unit']}"),
-                  subtitle: Text(
-                      "${row['storeName']} · ${row['severity'] == 'NEGATIVE' ? 'Отрицательный остаток' : 'Ниже минимума'}")),
-            if ((stock!['rows'] as List).length > 10)
-              const Text('Показаны первые 10 позиций.'),
-          ],
-          OutlinedButton.icon(
-              onPressed: loading
+    final muted = OwnerPalette.muted(context),
+        accent = OwnerPalette.accent(context);
+    final busy = loading || syncing;
+    final p = purchases, impact = p?['impact'] as Map?;
+    final alerts = (p?['alerts'] as List?) ?? [],
+        dishes = (impact?['dishes'] as List?) ?? [],
+        items = (stock?['rows'] as List?) ?? [];
+    final nStock = (stock?['count'] as int?) ?? 0;
+    final nDishes = dishes.where((d) => d['above'] == true).length;
+    final nSales = sales?.where((s) => s.startsWith('↓')).length ?? 0;
+    final comparable =
+        sales?.where((s) => !s.contains('нет сопоставимых')).length ?? 0;
+    final extra = <String, IconData>{
+      'categories': Icons.pie_chart_outline,
+      'writeoffs': Icons.receipt_long_outlined,
+      'shortages': Icons.fact_check_outlined,
+      'cash': Icons.point_of_sale_outlined
+    };
+    final checks = report?['checks'] as Map? ?? {};
+    final sections = <_Area>[
+      _Area(
+          'Закупки',
+          Icons.shopping_bag_outlined,
+          accent,
+          alerts.length,
+          purchaseError,
+          p == null
+              ? null
+              : alerts.isNotEmpty
+                  ? 'Рост цены выше ${limits.first}%'
+                  : p['checked'] == 0
+                      ? 'Пока нет закупок для сравнения'
+                      : "Проверено строк: ${p['checked']}",
+          () => details(
+                  'Закупки',
+                  "${date(p?['day'])} · Порог роста ${limits.first}%\nПроверено: ${p?['checked']} · Мало истории: ${p?['insufficient']} · Пропущено: ${p?['skipped']}",
+                  [
+                    if (alerts.isEmpty)
+                      Text(p?['checked'] == 0
+                          ? 'Сравнение появится, когда накопятся сопоставимые закупки.'
+                          : 'Превышений порога нет.'),
+                    for (final a in alerts)
+                      entry(a['productName'], "+${fmt(a['growth'])}%",
+                          "№ ${a['invoice'] ?? '—'} · ${a['storeName']}\n${a['kind'] == 'recent' ? 'Средняя за 30 дней' : 'За 31–45 дней до закупки'} → новая цена\n${fmt(a['base'])} → ${fmt(a['price'])} × ${a['qty']}\nРазница +${fmt(a['difference'])}")
+                  ])),
+      _Area(
+          'Себестоимость',
+          Icons.restaurant_outlined,
+          const Color(0xff8055ce),
+          nDishes,
+          purchaseError ?? p?['impactError'],
+          impact == null
+              ? null
+              : impact['noBasis'] == true
+                  ? 'Нет сопоставимых закупок'
+                  : nDishes > 0
+                      ? 'Прогноз выше лимита'
+                      : "Изменилось блюд: ${impact['count']}",
+          () => details(
+                  'Себестоимость',
+                  'Прогноз на порцию по продажам за 30 дней и новым ценам. Стоимость остатков не меняется.',
+                  [
+                    if (dishes.isEmpty)
+                      Text(impact?['noBasis'] == true
+                          ? 'Нужны сопоставимые закупки ингредиентов.'
+                          : 'Изменений по рассчитанным блюдам нет.'),
+                    if ((impact?['skipped'] ?? 0) > 0)
+                      Text("Пропущено при расчёте: ${impact?['skipped']}"),
+                    if ((impact?['count'] ?? 0) > dishes.length)
+                      Text("Показано ${dishes.length} из ${impact?['count']}"),
+                    for (final d in dishes)
+                      entry(d['name'], "${fmt(d['percent'])}%",
+                          "${d['category']} · лимит ${d['limit']}%\n${fmt(d['cost'])} → ${fmt(d['projected'])} за порцию\nСредняя цена продажи ${fmt(d['price'])}")
+                  ])),
+      _Area(
+          'Продажи',
+          Icons.insights_rounded,
+          const Color(0xff008770),
+          nSales,
+          salesError,
+          sales == null
+              ? null
+              : comparable == 0
+                  ? 'Нет данных для сравнения'
+                  : nSales > 0
+                      ? 'Снижение выше порога'
+                      : comparable == 1
+                          ? 'Частичные данные'
+                          : 'Выручка и средний чек',
+          () => details(
+              'Продажи',
+              '${date(yesterday)} и ${date(week)}\nПорог снижения выручки ${limits[1]}%, среднего чека ${limits[2]}%.',
+              [for (final line in sales ?? <String>[]) Text(line)])),
+      _Area(
+          'Склад',
+          Icons.inventory_2_outlined,
+          const Color(0xffbc6416),
+          nStock,
+          stockError,
+          stock == null
+              ? null
+              : nStock == 0
+                  ? 'Предупреждений нет'
+                  : 'Остатки ниже нормы',
+          () => details(
+                  'Склад',
+                  '${date(today)} · Отрицательные остатки и товары ниже минимума',
+                  [
+                    if (items.isEmpty)
+                      const Text('Складских предупреждений нет.'),
+                    if (nStock > items.length)
+                      Text('Показано ${items.length} из $nStock'),
+                    for (final row in items)
+                      entry(
+                          row['productName'],
+                          "${row['quantity']} ${row['unit']}",
+                          "${row['storeName']} · ${row['severity'] == 'NEGATIVE' ? 'Отрицательный остаток' : 'Ниже минимума'}")
+                  ])),
+      for (final spec in extra.entries)
+        if (checks[spec.key] != null)
+          _Area(
+              checks[spec.key]['title'],
+              spec.value,
+              accent,
+              checks[spec.key]['count'],
+              null,
+              checks[spec.key]['summary'],
+              () => details(
+                      checks[spec.key]['title'], checks[spec.key]['summary'], [
+                    Text(switch (spec.key) {
+                      'cash' => 'Сегодня',
+                      'shortages' => 'Последние 7 дней',
+                      _ => 'Вчера'
+                    }),
+                    for (final d in checks[spec.key]['details']) Text(d)
+                  ])),
+    ];
+    final problems = sections.where((s) => s.count > 0).toList();
+    final regular = sections.where((s) => s.count == 0).toList();
+    Widget tile(_Area a) {
+      final color = a.count > 0 ? Theme.of(context).colorScheme.error : a.color;
+      final subtitle = a.error != null
+          ? 'Не удалось проверить'
+          : a.subtitle ?? (busy ? 'Проверяем…' : 'Нет данных');
+      return ListTile(
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+          leading: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                  color: color.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(13)),
+              child: Icon(a.icon, color: color, size: 23)),
+          title: Text(a.title,
+              style:
+                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          subtitle: Text(subtitle,
+              style: TextStyle(
+                  fontSize: 13, color: muted, fontWeight: FontWeight.w400)),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (a.count > 0)
+              Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                      color: color.withValues(alpha: .1),
+                      borderRadius: BorderRadius.circular(10)),
+                  child: Text('${a.count}',
+                      style: TextStyle(
+                          fontSize: 15,
+                          color: color,
+                          fontWeight: FontWeight.bold))),
+            if (a.error != null)
+              Icon(Icons.info_outline, size: 18, color: muted),
+            Icon(Icons.chevron_right, size: 20, color: muted)
+          ]),
+          onTap: a.error != null
+              ? () => details(a.title, a.error!, [])
+              : a.subtitle == null
                   ? null
-                  : () async {
-                      setState(() => loading = true);
-                      await sync();
-                      if (mounted) {
-                        loading = false;
-                        run();
-                      }
-                    },
-              icon: const Icon(Icons.refresh),
-              label: const Text('Проверить снова')),
-          const Text(
-              'Продажи и склад проверяются при открытии по времени устройства.'),
-        ]));
+                  : a.open);
+    }
+
+    Widget group(String title, List<_Area> rows) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(height: 20),
+          Text(title,
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Material(
+              color: OwnerPalette.surface(context),
+              borderRadius: BorderRadius.circular(19),
+              clipBehavior: Clip.antiAlias,
+              child: Column(children: [
+                for (final a in rows) ...[
+                  if (a != rows.first) const Divider(height: 1, indent: 72),
+                  tile(a)
+                ]
+              ]))
+        ]);
+    final active = version != null && enabled;
+    return RefreshIndicator(
+        onRefresh: refresh,
+        child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
+              Row(children: [
+                const Expanded(
+                    child: Text('AI Контроль',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 25,
+                            letterSpacing: -.6))),
+                IconButton(
+                    tooltip: 'Обновить',
+                    onPressed: busy || widget.demo ? null : refresh,
+                    icon: busy
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.refresh)),
+                IconButton(
+                    tooltip: 'Настройки контроля',
+                    onPressed: version == null || busy ? null : configure,
+                    icon: const Icon(Icons.tune_rounded))
+              ]),
+              if (widget.demo) const Text('Демонстрация · данные для примера'),
+              const SizedBox(height: 6),
+              Material(
+                  color: OwnerPalette.surface(context),
+                  borderRadius: BorderRadius.circular(15),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                      leading: Icon(Icons.storefront_outlined, color: accent),
+                      title: Text(widget.name,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w600, fontSize: 16)),
+                      trailing: widget.choose == null
+                          ? null
+                          : const Icon(Icons.expand_more),
+                      onTap: widget.choose)),
+              const SizedBox(height: 12),
+              Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      gradient: const LinearGradient(
+                          colors: [Color(0xff12264e), Color(0xff2047a4)],
+                          end: Alignment.bottomRight)),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          Icon(
+                              active
+                                  ? Icons.sensors_rounded
+                                  : Icons.sensors_off_rounded,
+                              color: active
+                                  ? const Color(0xff67efc2)
+                                  : Colors.white70),
+                          const SizedBox(width: 9),
+                          Expanded(
+                              child: Text(
+                                  version == null
+                                      ? (syncing
+                                          ? 'Загрузка настроек'
+                                          : 'Статус неизвестен')
+                                      : active
+                                          ? 'Фоновый контроль включён'
+                                          : 'Фоновый контроль выключен',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 16)))
+                        ]),
+                        const SizedBox(height: 8),
+                        Text(
+                            active
+                                ? 'Проверки каждые 15 минут'
+                                : 'Закупки и себестоимость',
+                            style: const TextStyle(
+                                color: Color(0xffd5e2ff), fontSize: 13)),
+                        if (active)
+                          Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                  lastRun == null
+                                      ? 'Ожидается первая проверка'
+                                      : '${lastRun!.substring(8, 10)}.${lastRun!.substring(5, 7)} · ${lastRun!.substring(11)}',
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 13))),
+                        if (!active && version != null)
+                          TextButton(
+                              onPressed: busy ? null : configure,
+                              style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  padding: EdgeInsets.zero),
+                              child: const Text('Настроить мониторинг →'))
+                      ])),
+              if (supportsReport)
+                Row(children: [
+                  Expanded(
+                      child: TextButton.icon(
+                          icon: const Icon(Icons.summarize_outlined),
+                          label: const Text('Сводка'),
+                          onPressed: report == null
+                              ? null
+                              : () => details('Сводка', widget.name, [
+                                    for (final line in report!['digest'])
+                                      Text(line)
+                                  ]))),
+                  Expanded(
+                      child: TextButton.icon(
+                          icon: Badge(
+                              isLabelVisible:
+                                  history.any((h) => h['seen'] == null),
+                              child: const Icon(Icons.history)),
+                          label: const Text('История'),
+                          onPressed: showHistory)),
+                ]),
+              if (warning != null) Text(warning!),
+              if (reportError != null) Text(reportError!),
+              if (problems.isNotEmpty) group('Требуют внимания', problems),
+              if (regular.isNotEmpty)
+                group(problems.isEmpty ? 'Проверки' : 'Остальные проверки',
+                    expanded ? regular : regular.take(3).toList()),
+              if (regular.length > 3)
+                TextButton.icon(
+                    onPressed: () => setState(() => expanded = !expanded),
+                    icon:
+                        Icon(expanded ? Icons.expand_less : Icons.expand_more),
+                    label: Text(expanded
+                        ? 'Свернуть'
+                        : 'Все проверки (${sections.length})')),
+              const SizedBox(height: 14),
+              Text('Для обновления потяните вниз.',
+                  style: TextStyle(fontSize: 13, color: muted)),
+            ]));
+  }
+
+  Widget entry(String title, String value, String description) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 10, children: [
+          Text(title,
+              style:
+                  const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          Text(value,
+              style: TextStyle(
+                  color: OwnerPalette.accent(context),
+                  fontWeight: FontWeight.bold))
+        ]),
+        const SizedBox(height: 5),
+        Text(description,
+            style: TextStyle(height: 1.45, color: OwnerPalette.muted(context)))
+      ]);
+}
+
+class _Area {
+  const _Area(this.title, this.icon, this.color, this.count, this.error,
+      this.subtitle, this.open);
+  final String title;
+  final IconData icon;
+  final Color color;
+  final int count;
+  final String? error, subtitle;
+  final VoidCallback open;
+}
+
+class OwnerControlTab extends StatefulWidget {
+  const OwnerControlTab({super.key});
+  @override
+  State<OwnerControlTab> createState() => _OwnerControlTabState();
+}
+
+class _OwnerControlTabState extends State<OwnerControlTab> {
+  String? chosen;
+  @override
+  Widget build(BuildContext context) {
+    final state = OwnerScope.of(context);
+    final choices = state.availableRestaurants
+        .where((r) =>
+            !state.live || state.restaurantIdsByName[r]?.isNotEmpty == true)
+        .toList();
+    final selected = choices.where(state.selectedRestaurants.contains).toList();
+    final name = choices.contains(chosen)
+        ? chosen
+        : selected.length == 1
+            ? selected.single
+            : choices.length == 1 || !state.live && choices.isNotEmpty
+                ? choices.first
+                : null;
+    Widget option(String r, {bool pop = false}) => ListTile(
+        leading: const Icon(Icons.storefront_outlined),
+        title: Text(r),
+        trailing: Icon(r == name ? Icons.check : Icons.chevron_right),
+        onTap: () {
+          setState(() => chosen = r);
+          if (pop) Navigator.pop(context);
+        });
+    if (name == null) {
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('AI Контроль',
+            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 25)),
+        const SizedBox(height: 12),
+        Text(choices.isEmpty
+            ? 'Нет доступных ресторанов'
+            : 'Выберите ресторан для проверки'),
+        for (final r in choices) option(r)
+      ]);
+    }
+    final id = state.restaurantIdsByName[name] ?? name;
+    return OwnerControl(
+        key: ValueKey(
+            '${state.live}:${state.workspaceId}:$id:${state.controlRevision}'),
+        workspace: state.workspaceId ?? '',
+        restaurant: id,
+        name: name,
+        demo: !state.live,
+        choose: choices.length <= 1
+            ? null
+            : () => showModalBottomSheet<void>(
+                context: context,
+                showDragHandle: true,
+                builder: (_) => SafeArea(
+                        child: ListView(shrinkWrap: true, children: [
+                      for (final r in choices) option(r, pop: true)
+                    ]))));
+  }
+}
+
+Future<void> configureRestaurantControl(
+    BuildContext context, OwnerState owner) async {
+  final workspace = owner.workspaceId!;
+  final id = owner.selectedRestaurantIds.single;
+  final name = owner.selectedRestaurants.first;
+  bool current() =>
+      context.mounted &&
+      owner.workspaceId == workspace &&
+      owner.selectedRestaurantIds.length == 1 &&
+      owner.selectedRestaurantIds.contains(id) &&
+      owner.stage != OwnerStage.shell;
+  try {
+    final data = await OwnerBackend.getJson(controlEndpoint,
+        workspaceId: workspace, departmentIds: [id], retryTransient: false);
+    if (!context.mounted || !current()) return;
+    final cfg = data['settings'] as Map?;
+    final saved = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+            builder: (_) => ControlSettings(
+                name: name,
+                types: _OwnerControlState.types,
+                labels: _OwnerControlState.labels,
+                initial: {
+                  'type': cfg?['type'] ?? 'Без шаблона',
+                  'zone': cfg?['zone'] ?? 'Asia/Baku',
+                  'enabled': cfg?['enabled'] == true,
+                  'limits': cfg?['limits'] ?? [10, 15, 10, 35],
+                  'categories': cfg?['categories'] ?? [],
+                  'rules': {
+                    ...controlDefaults,
+                    ...?(cfg?['rules'] as Map?)?.cast<String, dynamic>()
+                  }
+                },
+                save: (settings) async {
+                  if (!current()) throw StateError('Ресторан изменился');
+                  try {
+                    await OwnerBackend.postJson(controlEndpoint,
+                        workspaceId: workspace,
+                        departmentIds: [id],
+                        payload: {
+                          'version': data['version'],
+                          'settings': settings
+                        },
+                        timeoutMessage: 'Проверьте сохранение в настройках.');
+                  } catch (e) {
+                    throw ownerErrorMessage(
+                        e, 'Не удалось сохранить настройки.');
+                  }
+                })));
+    if (context.mounted && current() && saved == true) {
+      owner.controlChanged();
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Настройки контроля сохранены')));
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content:
+              Text(ownerErrorMessage(e, 'Не удалось загрузить настройки.'))));
+    }
   }
 }

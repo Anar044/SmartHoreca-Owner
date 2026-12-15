@@ -47,6 +47,11 @@ class OwnerState extends ChangeNotifier {
 
   ThemeMode themeMode = ThemeMode.system;
   OwnerStage stage = OwnerStage.signIn;
+  int controlRevision = 0;
+  void controlChanged() {
+    controlRevision++;
+    notifyListeners();
+  }
   int tabIndex = 0;
   String language = 'Русский';
   String period = 'Сегодня';

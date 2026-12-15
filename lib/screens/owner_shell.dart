@@ -6,6 +6,7 @@ import 'home_screen.dart';
 import 'cash_screen.dart';
 import 'reports_screen.dart';
 import 'ai_screen.dart';
+import 'owner_control.dart';
 import 'profile_screen.dart';
 import '../ui/owner_brand.dart';
 
@@ -30,6 +31,7 @@ class _OwnerShellState extends State<OwnerShell> {
       OwnerCashScreen(),
       OwnerReportsScreen(),
       OwnerAiScreen(),
+      OwnerControlTab(),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -114,6 +116,11 @@ class _OwnerShellState extends State<OwnerShell> {
             icon: Icon(Icons.smart_toy_outlined),
             activeIcon: _SelectedTabIcon(Icons.smart_toy),
             label: 'AI',
+          ),
+          BottomNavigationBarItem(
+            icon: const Icon(Icons.monitor_heart_outlined),
+            activeIcon: const _SelectedTabIcon(Icons.monitor_heart),
+            label: OwnerL10n.tr(state.language, 'Контроль'),
           ),
         ],
       ),

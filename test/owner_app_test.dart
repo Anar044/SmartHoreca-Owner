@@ -4,7 +4,7 @@ import 'package:smart_horeca_owner/main.dart';
 import 'package:smart_horeca_owner/screens/profile_screen.dart';
 
 void main() {
-  testWidgets('approved flow opens preview and keeps four bottom tabs', (tester) async {
+  testWidgets('approved flow opens preview and keeps five bottom tabs', (tester) async {
     await tester.pumpWidget(const SmartHorecaOwnerApp());
     // Allow the new branded splash to finish restoring local preferences.
     await tester.pumpAndSettle();
@@ -32,6 +32,10 @@ void main() {
     await tester.tap(find.byIcon(Icons.smart_toy_outlined).last);
     await tester.pumpAndSettle();
     expect(find.text('AI Smart Horeca Assistant'), findsOneWidget);
+    expect(find.text('AI Контроль'), findsNothing);
+    await tester.tap(find.byIcon(Icons.monitor_heart_outlined).last);
+    await tester.pumpAndSettle();
+    expect(find.text('AI Контроль'), findsOneWidget);
   });
 
   testWidgets('logout exits to sign-in without demo label or stale profile',
